@@ -716,6 +716,11 @@ export interface ParallelAgent {
    * 'session' = a free-form agent session worktree, closed only by the
    * user. Defaults to 'task' when absent. */
   kind?: 'task' | 'session';
+  /** Session only: the profile's folder isn't a git repo, so the session
+   * runs directly in it (worktreePath === parentRepoPath, branch '') instead
+   * of in an isolated worktree. Closing it only stops the PTY — no git
+   * commands, and the folder is never removed. */
+  inPlace?: boolean;
 }
 
 export interface OrdnaTask {

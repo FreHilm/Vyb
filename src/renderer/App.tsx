@@ -467,8 +467,12 @@ export function App() {
     if (initialized.has(profile.id)) {
       // Already running → worktree session (persistent, user-closed).
       window.api.spawnParallelSession(profile.id, { sessionId, label }).then((res) => {
-        if (res && 'id' in res) setSelectedParallelId(res.id);
-        else if (res && 'error' in res) toastError(`Could not start session: ${res.error}`);
+        if (res && 'id' in res) {
+          setSelectedParallelId(res.id);
+          // A worktree that couldn't be created comes back as a 'failed'
+          // agent, not an error — surface why instead of a silent row.
+          if (res.phase === 'failed') toastError(`Could not start session: ${res.errorMessage || 'unknown error'}`);
+        } else if (res && 'error' in res) toastError(`Could not start session: ${res.error}`);
       }).catch((): void => { toastError('Could not start session.'); });
     } else {
       // Idle → start in place with the resume/new args.
@@ -2520,6 +2524,12 @@ export function App() {
           // default "Save WIP" (commit anything outstanding so the work
           // can be recovered later via the branch).
           cancelAutoRun(id);
+          // In-place sessions have no worktree or branch — there's no work
+          // to save or discard, so just stop the agent.
+          if (parallelAgents.get(id)?.inPlace) {
+            window.api.destroyParallelAgent(id).catch((): void => undefined);
+            return;
+          }
           setStopParallelTarget(id);
         }}
       />

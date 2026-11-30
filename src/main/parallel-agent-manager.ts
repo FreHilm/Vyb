@@ -46,6 +46,21 @@ interface ParallelAgentInternal extends ParallelAgent {
   /** Relative path of the task md file within the repo (e.g. tasks/T-014.md).
    * Used to detect `status: done` set by the agent. */
   taskFileRel?: string;
+  /** In-place sessions only: the conversation id to resume after an app
+   * restart. A worktree has its own conversation history, so `--continue`
+   * finds the right one there; an in-place session shares its folder with
+   * the profile's own agent, so `--continue` could pick the wrong one. */
+  agentSessionId?: string;
+}
+
+/** True when `dir` is inside a git work tree. */
+async function isGitWorkTree(dir: string): Promise<boolean> {
+  try {
+    const { stdout } = await run('git', ['rev-parse', '--is-inside-work-tree'], dir, 10000);
+    return stdout.trim() === 'true';
+  } catch {
+    return false;
+  }
 }
 
 export class ParallelAgentManager {
@@ -78,8 +93,8 @@ export class ParallelAgentManager {
     try {
       const sessions = [...this.agents.values()]
         .filter((a) => a.kind === 'session' && a.phase !== 'failed')
-        .map(({ id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt }) => ({
-          id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt,
+        .map(({ id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt, inPlace, agentSessionId }) => ({
+          id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt, inPlace, agentSessionId,
         }));
       fs.writeFileSync(this.sessionsFile(), JSON.stringify(sessions, null, 2));
     } catch {
@@ -100,11 +115,12 @@ export class ParallelAgentManager {
     // outside Vyb → stale .git/worktrees registration + "checked out" branch).
     const pruneRepos = new Set<string>();
     for (const r of records) {
-      if (!r?.id || !r.profileId || !r.worktreePath || !r.branch) { dropped = true; continue; }
-      // Worktree removed outside Vyb → drop the record silently.
+      if (!r?.id || !r.profileId || !r.worktreePath || (!r.branch && !r.inPlace)) { dropped = true; continue; }
+      // Worktree (or in-place folder) removed outside Vyb → drop the record
+      // silently. Only real worktrees leave a git registration to prune.
       if (!fs.existsSync(r.worktreePath)) {
         dropped = true;
-        if (r.parentRepoPath) pruneRepos.add(r.parentRepoPath);
+        if (r.parentRepoPath && !r.inPlace) pruneRepos.add(r.parentRepoPath);
         continue;
       }
       this.agents.set(r.id, {
@@ -118,6 +134,8 @@ export class ParallelAgentManager {
         phase: 'stopped',
         createdAt: r.createdAt ?? Date.now(),
         kind: 'session',
+        inPlace: r.inPlace === true,
+        agentSessionId: r.agentSessionId,
       });
     }
     if (dropped) this.persistSessions();
@@ -143,7 +161,7 @@ export class ParallelAgentManager {
       this.persistSessions();
       // Clear git's stale worktree registration so the branch isn't left
       // "checked out" in a folder that no longer exists.
-      if (fs.existsSync(agent.parentRepoPath)) {
+      if (!agent.inPlace && fs.existsSync(agent.parentRepoPath)) {
         void run('git', ['worktree', 'prune'], agent.parentRepoPath, 30000).catch((): void => undefined);
       }
       // Tell the renderer so the sidebar row disappears (without this the
@@ -159,13 +177,22 @@ export class ParallelAgentManager {
       opencode: ['--continue'],
       gemini: [],
     };
+    // In-place sessions share their folder with the profile's own agent, so
+    // "most recent conversation here" may be the wrong one: resume by id
+    // when we have it (pinned at spawn, or the session the user picked).
+    const resumeId = agent.inPlace
+      ? agent.agentSessionId ?? (agent.taskId !== 'new' ? agent.taskId : null)
+      : null;
+    const args = resumeId
+      ? buildSessionArgs(resolved.command, resolved.args, resumeId)
+      : continueArgs[resolved.command] ?? [];
     const ptyId = `parallel:${id}`;
     const ptyProfile: Profile = {
       ...profile,
       id: ptyId,
       workingDirectory: agent.worktreePath,
       command: resolved.command,
-      args: continueArgs[resolved.command] ?? [],
+      args,
     };
     this.statusDetector.register(ptyId, ptyProfile);
     this.ptyManager.create(ptyId, ptyProfile);
@@ -287,35 +314,52 @@ export class ParallelAgentManager {
     let parentRepo = profile.workingDirectory || os.homedir();
     if (parentRepo.startsWith('~')) parentRepo = parentRepo.replace(/^~/, os.homedir());
 
-    const profileDir = path.join(this.rootDir, profile.id);
-    if (!fs.existsSync(profileDir)) fs.mkdirSync(profileDir, { recursive: true });
-    const worktreePath = path.join(profileDir, `session-${id}`);
+    // Not a git repo (e.g. a folder that holds several repos) → no worktree
+    // is possible, so run the session directly in the profile's folder.
+    const inPlace = !(await isGitWorkTree(parentRepo));
+    let worktreePath = parentRepo;
+    if (!inPlace) {
+      const profileDir = path.join(this.rootDir, profile.id);
+      if (!fs.existsSync(profileDir)) fs.mkdirSync(profileDir, { recursive: true });
+      worktreePath = path.join(profileDir, `session-${id}`);
+    }
+
+    // Claude can be told the new conversation's id up front, so an in-place
+    // session can later be resumed by id rather than by "most recent".
+    let pinnedSessionId: string | undefined;
+    if (inPlace && !opts.sessionId && resolved.command === 'claude') {
+      pinnedSessionId = crypto.randomUUID();
+    }
 
     const agent: ParallelAgentInternal = {
       id,
       profileId: profile.id,
       taskId: opts.sessionId ?? 'new',
       taskTitle: opts.label,
-      branch,
+      branch: inPlace ? '' : branch,
       worktreePath,
       parentRepoPath: parentRepo,
       phase: 'starting',
       createdAt: Date.now(),
       kind: 'session',
+      inPlace,
+      agentSessionId: pinnedSessionId,
     };
     this.agents.set(id, agent);
     this.cb.onChange(agent);
 
-    try {
-      await run('git', ['worktree', 'add', '-b', branch, worktreePath, 'HEAD'], parentRepo);
-    } catch (err) {
+    if (!inPlace) {
       try {
-        await run('git', ['worktree', 'add', worktreePath, branch], parentRepo);
-      } catch (err2) {
-        agent.phase = 'failed';
-        agent.errorMessage = `git worktree add: ${(err2 as Error).message || (err as Error).message}`;
-        this.cb.onChange(agent);
-        return agent;
+        await run('git', ['worktree', 'add', '-b', branch, worktreePath, 'HEAD'], parentRepo);
+      } catch (err) {
+        try {
+          await run('git', ['worktree', 'add', worktreePath, branch], parentRepo);
+        } catch (err2) {
+          agent.phase = 'failed';
+          agent.errorMessage = `git worktree add: ${(err2 as Error).message || (err as Error).message}`;
+          this.cb.onChange(agent);
+          return agent;
+        }
       }
     }
 
@@ -325,7 +369,9 @@ export class ParallelAgentManager {
     // prompts are the right default — and those flags are global anyway:
     // `codex resume <id> --full-auto` is rejected ("unexpected argument"),
     // which broke codex resume. Just the resume/new args.
-    const sessionArgs = buildSessionArgs(resolved.command, resolved.args, opts.sessionId);
+    const sessionArgs = pinnedSessionId
+      ? ['--session-id', pinnedSessionId]
+      : buildSessionArgs(resolved.command, resolved.args, opts.sessionId);
     const ptyProfile: Profile = {
       ...profile,
       id: ptyId,
@@ -395,6 +441,14 @@ export class ParallelAgentManager {
       this.ptyManager.destroyByPrefix(`shell:${agent.profileId}|${id}:`);
     } catch {
       // best-effort
+    }
+
+    // In-place session: worktreePath IS the user's own folder. Never commit
+    // in it, never `git worktree remove` / rm it, never delete a branch —
+    // stopping the PTY above is the whole teardown.
+    if (agent.inPlace) {
+      this.cb.onExited(agent);
+      return;
     }
 
     if (fs.existsSync(agent.worktreePath)) {
