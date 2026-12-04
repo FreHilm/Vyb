@@ -14,9 +14,10 @@ interface Props {
   onSelect: (workspaceId: string) => void;
   onAdd: (name: string) => void;
   onRename: (workspaceId: string, name: string) => void;
-  /** Workspace settings modal save — name + icon reference image (same
-   * settings as a sidebar folder/section). */
-  onUpdate: (workspaceId: string, patch: { name?: string; referenceImage?: string }) => void;
+  /** Workspace settings modal save — name, icon reference image (same
+   * settings as a sidebar folder/section) and the optional projects
+   * directory new profiles get suggested under. */
+  onUpdate: (workspaceId: string, patch: { name?: string; referenceImage?: string; directory?: string }) => void;
   onDelete: (workspaceId: string) => void;
   /** Drop target — a profile or folder dropped on a workspace row in
    * the menu moves into that workspace. Sidebar drag payloads come
@@ -53,6 +54,7 @@ export function WorkspaceDropdown({
   const [configId, setConfigId] = useState<string | null>(null);
   const [configName, setConfigName] = useState('');
   const [configRef, setConfigRef] = useState('');
+  const [configDir, setConfigDir] = useState('');
   // Drag-and-drop highlights. `dragOverWsId` marks the row the cursor
   // is currently over; `dragActive` styles the trigger while ANY drag
   // (profile or folder) is in flight so the user gets a visual hint
@@ -168,18 +170,24 @@ export function WorkspaceDropdown({
     setConfigId(w.id);
     setConfigName(w.name);
     setConfigRef(w.referenceImage ?? '');
+    setConfigDir(w.directory ?? '');
     setOpen(false); // close the menu; the modal takes over
   };
 
   const saveConfig = () => {
     if (!configId) return;
-    onUpdate(configId, { name: configName, referenceImage: configRef });
+    onUpdate(configId, { name: configName, referenceImage: configRef, directory: configDir.trim() });
     setConfigId(null);
   };
 
   const browseConfigRef = async () => {
     const file = await window.api.selectFile();
     if (file) setConfigRef(file);
+  };
+
+  const browseConfigDir = async () => {
+    const dir = await window.api.selectDirectory();
+    if (dir) setConfigDir(dir);
   };
 
   return (
@@ -450,6 +458,32 @@ export function WorkspaceDropdown({
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveConfig(); } }}
                   autoFocus
                 />
+              </label>
+              <label className="field">
+                <span className="field-label">Projects directory</span>
+                <span className="field-hint" style={{ marginBottom: 6 }}>
+                  When set, new profiles in this workspace get a suggested
+                  working directory here — the project (or git repo) name as a
+                  subfolder. Just a prefill: Browse and Temp still work as
+                  usual.
+                </span>
+                <div className="field-with-btn">
+                  <input
+                    type="text"
+                    value={configDir}
+                    onChange={(e) => setConfigDir(e.target.value)}
+                    placeholder="(no suggestion)"
+                  />
+                  <button className="browse-btn" onClick={browseConfigDir}>Browse</button>
+                  <button
+                    className="browse-btn"
+                    onClick={() => setConfigDir('')}
+                    disabled={!configDir}
+                    title="Clear the projects directory; no suggestions for this workspace"
+                  >
+                    Reset
+                  </button>
+                </div>
               </label>
               <label className="field">
                 <span className="field-label">Icon reference image</span>

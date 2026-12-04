@@ -1417,7 +1417,7 @@ export function App() {
 
   // Workspace settings modal (name + icon reference image) — same shape
   // as the folder-config save. Empty referenceImage clears the override.
-  const handleUpdateWorkspace = useCallback((workspaceId: string, patch: { name?: string; referenceImage?: string }) => {
+  const handleUpdateWorkspace = useCallback((workspaceId: string, patch: { name?: string; referenceImage?: string; directory?: string }) => {
     const name = patch.name?.trim();
     const next = {
       ...settings,
@@ -1430,6 +1430,10 @@ export function App() {
               // patch; '' explicitly clears the override.
               ...('referenceImage' in patch
                 ? { referenceImage: patch.referenceImage || undefined }
+                : {}),
+              // Same contract for the projects directory.
+              ...('directory' in patch
+                ? { directory: patch.directory || undefined }
                 : {}),
             }
           : w,
@@ -2915,6 +2919,7 @@ export function App() {
         <ProfileEditor
           profile={editingProfile}
           agents={settings.agents || []}
+          workspaceDirectory={settings.workspaces.find((w) => w.id === settings.activeWorkspaceId)?.directory}
           onSave={handleSaveProfile}
           onDelete={handleDeleteProfile}
           onClose={() => setEditorOpen(false)}

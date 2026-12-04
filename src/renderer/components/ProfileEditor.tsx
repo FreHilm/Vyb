@@ -41,6 +41,11 @@ interface ProfileEditorProps {
   onSave: (profile: Profile) => void;
   onDelete: (profileId: string) => void;
   onClose: () => void;
+  /** The active workspace's optional projects directory. When set, new
+   * profiles get `<directory>/<name>` suggested as the working directory
+   * (repo name when a git URL is given, profile name otherwise). Purely a
+   * prefill — typing, Browse and Temp all take over as usual. */
+  workspaceDirectory?: string;
   /** Fire an icon generation in the background. App owns the lifecycle —
    * we just kick it off and forget. The dialog can be closed before the
    * generation finishes; App updates the saved profile in place. */
@@ -58,9 +63,16 @@ function generateId(name: string): string {
   return `${slug}-${Date.now().toString(36)}`;
 }
 
+/** Repo name from a git URL: last path segment, `.git` stripped.
+ * Handles https, ssh (`git@host:user/repo.git`) and trailing slashes. */
+function repoNameFromUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop() ?? '';
+}
+
 export function ProfileEditor({
   profile,
   agents,
+  workspaceDirectory,
   onSave,
   onDelete,
   onClose,
@@ -149,6 +161,26 @@ export function ProfileEditor({
       };
     }
   }, [profile, agents]);
+
+  // Working-directory suggestion for NEW profiles in a workspace with a
+  // projects directory: `<workspaceDir>/<folder>`, where the folder is the
+  // git repo name when a URL is given, otherwise the profile name. Only
+  // applied while the field is empty or still holds our last suggestion —
+  // the moment the user types a path (or uses Browse / Temp) we stop.
+  const lastAutoDirRef = useRef('');
+  const suggestWorkingDirectory = (nextName: string, nextRepoUrl: string) => {
+    if (!isNew || !workspaceDirectory) return;
+    if (workingDirectory !== '' && workingDirectory !== lastAutoDirRef.current) return;
+    const folder = (repoNameFromUrl(nextRepoUrl) || nextName.trim())
+      .replace(/[\\/:]+/g, '-') // a name must stay ONE folder, not a path
+      .replace(/^\.+/, '');     // no hidden folders from a leading dot
+    const next = folder
+      ? `${workspaceDirectory.replace(/[\\/]+$/, '')}/${folder}`
+      : '';
+    lastAutoDirRef.current = next;
+    setWorkingDirectory(next);
+  };
+  const dirIsSuggestion = workingDirectory !== '' && workingDirectory === lastAutoDirRef.current;
 
   const handleBrowseDirectory = async () => {
     const dir = await window.api.selectDirectory();
@@ -330,7 +362,10 @@ export function ProfileEditor({
             <input
               type="text"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                suggestWorkingDirectory(e.target.value, gitRepoUrl);
+              }}
               placeholder="My Project Agent"
               autoFocus
             />
@@ -356,6 +391,13 @@ export function ProfileEditor({
                 Temp
               </button>
             </div>
+            {dirIsSuggestion && (
+              <span className="field-hint">
+                Suggested from the workspace&apos;s projects directory — edit it,
+                or use Browse / Temp. The folder is created when the agent
+                first starts.
+              </span>
+            )}
           </label>
 
           {!isRemoteHermes && (
@@ -364,11 +406,14 @@ export function ProfileEditor({
               <input
                 type="text"
                 value={gitRepoUrl}
-                onChange={(e) => setGitRepoUrl(e.target.value)}
+                onChange={(e) => {
+                  setGitRepoUrl(e.target.value);
+                  suggestWorkingDirectory(name, e.target.value);
+                }}
                 onBlur={() => {
                   // Suggest a profile name from the repo when none is set.
                   if (name.trim() || !gitRepoUrl.trim()) return;
-                  const base = gitRepoUrl.trim().replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop();
+                  const base = repoNameFromUrl(gitRepoUrl);
                   if (base) setName(base);
                 }}
                 placeholder="https://github.com/user/repo.git"

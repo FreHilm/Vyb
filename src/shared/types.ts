@@ -68,6 +68,12 @@ export interface Workspace {
    * profile icon: folder (section) → workspace → global
    * `settings.iconReferenceImage`. */
   referenceImage?: string;
+  /** Optional projects directory for this workspace. When set, the
+   * profile editor suggests `<directory>/<name>` as the working
+   * directory for new profiles (repo name when a git URL is given,
+   * profile name otherwise) — a prefill only, freely editable, and
+   * Browse / Temp override it as usual. */
+  directory?: string;
 }
 
 export interface ProfileMemory {

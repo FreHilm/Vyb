@@ -36,6 +36,10 @@ A profile looks like this on disk:
 
 Built-in agents (Claude, Codex, Gemini, OpenCode) ship with sensible status patterns, so for those you usually only set a name and a directory.
 
+### Workspace projects directory
+
+A workspace can optionally point at a projects directory (workspace dropdown → pencil icon → *Projects directory*). When set, new profiles in that workspace get a suggested working directory inside it — named after the git repo when you paste a repo URL, otherwise after the profile name. It's only a prefill: edit it, or use **Browse** / **Temp** as usual. The folder is created automatically when the agent first starts (and a repo URL is cloned into it).
+
 ### Telegram (remote) profiles
 
 Picking **Telegram** as the agent binds the profile to a remote agent's Telegram bot (for example a Hermes gateway) instead of a local command. No process is started — the agent pane becomes a chat view. Two profile fields apply:
