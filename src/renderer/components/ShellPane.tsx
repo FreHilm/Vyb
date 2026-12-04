@@ -9,7 +9,7 @@ import { AppSettings } from '../../shared/types';
 import { getShellTerminalTheme } from '../theme';
 import { terminalLinkHandler } from '../lib/open-link';
 import { ResizeHandle } from './ResizeHandle';
-import { setupTerminalDrop, debouncedPtyResize, makeTerminalKeyHandler } from './TerminalPane';
+import { setupTerminalDrop, debouncedPtyResize, makeTerminalKeyHandler, settledFit, cancelSettledFit } from './TerminalPane';
 
 interface ShellPaneProps {
   profileId: string;
@@ -355,16 +355,19 @@ export function ShellPane({
     if (panels.length === 0) return;
 
     let rafId: number | null = null;
+    const fitKey = `shell:${profileId}`;
     const observer = new ResizeObserver(() => {
       if (hidden) return;
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        terminalsRef.current.forEach((entry, id) => {
-          const panelDiv = panelRefs.current.get(id);
-          if (panelDiv && panelDiv.clientHeight > 10 && panelDiv.clientWidth > 10) {
-            entry.fitAddon.fit();
-            debouncedPtyResize(id, entry.terminal.cols, entry.terminal.rows);
-          }
+        settledFit(fitKey, () => {
+          terminalsRef.current.forEach((entry, id) => {
+            const panelDiv = panelRefs.current.get(id);
+            if (panelDiv && panelDiv.clientHeight > 10 && panelDiv.clientWidth > 10) {
+              entry.fitAddon.fit();
+              debouncedPtyResize(id, entry.terminal.cols, entry.terminal.rows);
+            }
+          });
         });
       });
     });
@@ -372,6 +375,7 @@ export function ShellPane({
     panels.forEach((p) => observer.observe(p));
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
+      cancelSettledFit(fitKey);
       observer.disconnect();
     };
   }, [shells, hidden, profileId]);

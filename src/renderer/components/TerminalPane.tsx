@@ -233,6 +233,61 @@ export function debouncedPtyResize(terminalId: string, cols: number, rows: numbe
   }, 200));
 }
 
+// Deferred refit during interactive resizes (window edge or pane-divider
+// drags). fitAddon.fit() reflows the entire scrollback buffer, which is far
+// too expensive to run on every resize tick. The first tick after a quiet
+// period fits immediately — so one-off layout changes (toggling the shell
+// pane, collapsing the sidebar) stay instant — but further ticks within
+// FIT_SETTLE_MS are held and run on mouseup (divider drop) or once the size
+// has been still for FIT_SETTLE_MS (a native window-edge resize delivers no
+// mouseup to the renderer, so the settle timer is the only end signal).
+const FIT_SETTLE_MS = 1500;
+const lastFitAt: Map<string, number> = new Map();
+const pendingFits: Map<string, () => void> = new Map();
+const fitSettleTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+
+function flushFit(key: string): void {
+  const run = pendingFits.get(key);
+  pendingFits.delete(key);
+  const timer = fitSettleTimers.get(key);
+  if (timer) {
+    clearTimeout(timer);
+    fitSettleTimers.delete(key);
+  }
+  if (!run) return;
+  lastFitAt.set(key, Date.now());
+  run();
+}
+
+export function settledFit(key: string, run: () => void): void {
+  const last = lastFitAt.get(key) ?? 0;
+  if (!pendingFits.has(key) && Date.now() - last > FIT_SETTLE_MS) {
+    lastFitAt.set(key, Date.now());
+    run();
+    return;
+  }
+  pendingFits.set(key, run);
+  const existing = fitSettleTimers.get(key);
+  if (existing) clearTimeout(existing);
+  fitSettleTimers.set(key, setTimeout(() => flushFit(key), FIT_SETTLE_MS));
+}
+
+export function cancelSettledFit(key: string): void {
+  pendingFits.delete(key);
+  const timer = fitSettleTimers.get(key);
+  if (timer) {
+    clearTimeout(timer);
+    fitSettleTimers.delete(key);
+  }
+}
+
+// Divider drops end in a mouseup inside the renderer — flush any held fits so
+// the text reflows the moment the drag is released instead of 1.5s later.
+window.addEventListener('mouseup', () => {
+  if (pendingFits.size === 0) return;
+  for (const key of [...pendingFits.keys()]) flushFit(key);
+});
+
 function resizeIfChanged(profileId: string, instance: TerminalInstance): void {
   const cols = instance.terminal.cols;
   const rows = instance.terminal.rows;
@@ -648,20 +703,23 @@ export function TerminalPane({
 
     let rafId: number | null = null;
 
+    const fitKey = `agent:${activeProfileId ?? ''}`;
     const refit = () => {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        // Floor needs to be high enough that a transient mid-layout container
-        // (e.g. just after a Kanban overlay collapsed) can't slip through and
-        // lock the PTY at ~1 col. 100×60 px ≈ 12 cols × 4 rows minimum.
-        if (agentContainer.clientHeight < 60 || agentContainer.clientWidth < 100) return;
-        if (activeProfileId) {
-          const agentInst = agentTerminalsRef.current.get(activeProfileId);
-          if (agentInst && agentInst.opened && agentInst.element.style.display !== 'none') {
-            agentInst.fitAddon.fit();
-            resizeIfChanged(activeProfileId, agentInst);
+        settledFit(fitKey, () => {
+          // Floor needs to be high enough that a transient mid-layout container
+          // (e.g. just after a Kanban overlay collapsed) can't slip through and
+          // lock the PTY at ~1 col. 100×60 px ≈ 12 cols × 4 rows minimum.
+          if (agentContainer.clientHeight < 60 || agentContainer.clientWidth < 100) return;
+          if (activeProfileId) {
+            const agentInst = agentTerminalsRef.current.get(activeProfileId);
+            if (agentInst && agentInst.opened && agentInst.element.style.display !== 'none') {
+              agentInst.fitAddon.fit();
+              resizeIfChanged(activeProfileId, agentInst);
+            }
           }
-        }
+        });
       });
     };
 
@@ -669,6 +727,7 @@ export function TerminalPane({
     observer.observe(agentContainer);
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
+      cancelSettledFit(fitKey);
       observer.disconnect();
     };
   }, [activeProfileId, shellOpen]);
