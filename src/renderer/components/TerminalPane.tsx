@@ -49,6 +49,30 @@ export function escapePathForShell(p: string): string {
   return p.replace(/([ ()[\]{}$`!#&|;'"<>\\])/g, '\\$1');
 }
 
+// Paste the clipboard into a terminal.
+// - Text goes through `terminal.paste()`, so xterm applies bracketed-paste
+//   wrapping (when the app enabled it) and newline normalisation. Sending
+//   raw text instead makes multi-line pastes submit line by line in agent
+//   CLIs.
+// - Image-only clipboard: there's no text to paste, so send a literal Ctrl+V
+//   (0x16). Agent CLIs (Claude Code, Codex) treat Ctrl+V as "attach image
+//   from clipboard" and read the image from the OS clipboard themselves —
+//   which is what a native terminal would send for that key.
+async function pasteFromClipboard(terminal: Terminal, sendInput: (data: string) => void) {
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch { /* clipboard blocked */ }
+  if (text) {
+    terminal.paste(text);
+    return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    if (items.some((item) => item.types.some((t) => t.startsWith('image/')))) {
+      sendInput('\x16');
+    }
+  } catch { /* clipboard blocked or no readable formats */ }
+}
+
 // Smart key event handler for xterm.js — handles Option+arrows (word nav)
 // and copy/paste (Cmd on macOS, Ctrl / Ctrl+Shift on Windows+Linux) before
 // xterm's default behavior.
@@ -106,6 +130,7 @@ export function makeTerminalKeyHandler(terminal: Terminal, sendInput: (data: str
     ) {
       const sel = terminal.getSelection();
       if (sel) {
+        e.preventDefault();
         navigator.clipboard.writeText(sel);
         terminal.clearSelection();
         return false;
@@ -118,9 +143,13 @@ export function makeTerminalKeyHandler(terminal: Terminal, sendInput: (data: str
       (e.metaKey || (e.ctrlKey && e.shiftKey) || plainCtrl) &&
       (e.key === 'v' || e.key === 'V')
     ) {
-      navigator.clipboard.readText().then((text) => {
-        if (text) sendInput(text);
-      }).catch(() => { /* clipboard blocked */ });
+      // preventDefault() is critical: returning false only stops xterm's
+      // keydown processing. Without it, Chromium still runs the native
+      // paste command on xterm's hidden textarea (Ctrl+V / Ctrl+Shift+V on
+      // Linux/Windows), xterm's own `paste` listener forwards the text, and
+      // the paste lands twice.
+      e.preventDefault();
+      void pasteFromClipboard(terminal, sendInput);
       return false;
     }
 
