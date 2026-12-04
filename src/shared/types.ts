@@ -239,6 +239,11 @@ export interface AppSettings {
    * restart. Combined with the webview's `persist:` partition this also
    * means cookies / logins survive. */
   webUrls: Record<string, string>;
+  /** Per-view browser tab set — every tab's last URL plus the active tab
+   * index — so ALL of the in-app browser's tabs survive a Vyb restart
+   * (`webUrls` only remembers the active one; it is kept as the fallback
+   * for configs that predate this field). Keyed like `webUrls`. */
+  webTabs?: Record<string, { urls: string[]; active: number }>;
   /** Per-profile snapshot of which function tabs (Files / Kanban /
    * Web) were open and whether split view was enabled when Vyb last
    * quit. Restored on launch so the user lands back in the same

@@ -33,6 +33,11 @@ interface CommandBarProps {
   /** Feature flags from Settings → Functions. Disabled tabs are hidden. */
   kanbanEnabled: boolean;
   webEnabled: boolean;
+  /** The active view's in-app browser has live guest processes (possibly
+   * in the background) — shows the embedded stop control on the Web tab. */
+  webAlive?: boolean;
+  /** Stop the active view's browser processes (tabs/URLs are kept). */
+  onStopWeb?: () => void;
   externalApps: ExternalApp[];
   /** Whether the active Files view is in changed-only ("Changes") mode —
    * drives the Files tab caption and the switcher dropdown. */
@@ -74,6 +79,8 @@ export function CommandBar({
   agentSplitPercent,
   kanbanEnabled,
   webEnabled,
+  webAlive,
+  onStopWeb,
   externalApps,
   filesShowChanges,
   onSetFilesShowChanges,
@@ -348,6 +355,23 @@ export function CommandBar({
         <path d="M8 1.8c2 2 3 4 3 6.2s-1 4.2-3 6.2c-2-2-3-4-3-6.2s1-4.2 3-6.2z" />
       </svg>
       <span>Web</span>
+      {/* Embedded stop control — shown while this view's browser has live
+          guest processes, even when the Web view itself is in the
+          background. Same chrome as the Agent tab's split toggle. */}
+      {webAlive && (
+        <span
+          className="command-bar-tab-caret command-bar-tab-webstop"
+          role="button"
+          tabIndex={-1}
+          title="Browser running — click to stop its processes (tabs and URLs are kept; pages reload when you come back)"
+          onClick={(e) => { e.stopPropagation(); onStopWeb?.(); }}
+        >
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 2v6" />
+            <path d="M4.2 4.5a5 5 0 1 0 7.6 0" />
+          </svg>
+        </span>
+      )}
     </button>
   ) : null;
   return (

@@ -21,8 +21,12 @@ interface Props {
   instanceKey: string;
   /** URL to load on (re)mount. Threaded from App.tsx via `settings.webUrls`
    * so the page survives Vyb restarts. Empty / null falls back to the
-   * default landing page. */
+   * default landing page. Ignored when `initialTabs` has entries. */
   initialUrl?: string;
+  /** Full tab set saved on the last run (`settings.webTabs`) — restored
+   * at mount so every tab survives a Vyb restart, not just the active
+   * one. Read once at construction; later prop changes are ignored. */
+  initialTabs?: { urls: string[]; active: number };
   /** Hidden via display:none rather than unmounted so the page state +
    * back/forward history survive tab switches. */
   hidden: boolean;
@@ -33,6 +37,12 @@ interface Props {
   /** Fired when the ACTIVE tab commits to a new URL. The parent persists
    * this so the same URL is restored next launch. */
   onUrlChange?: (key: string, url: string) => void;
+  /** Fired whenever the tab set changes (open/close/navigate/select) —
+   * the parent persists it to `settings.webTabs`. */
+  onTabsChange?: (key: string, tabs: { urls: string[]; active: number }) => void;
+  /** Fired when this instance's guest processes come alive or are stopped
+   * (and on unmount) — drives the "browser running" dot on the Web tab. */
+  onRunningChange?: (key: string, running: boolean) => void;
 }
 
 const DEFAULT_URL = 'https://duckduckgo.com/';
@@ -99,7 +109,7 @@ function makeTab(id: number, url: string): WebTab {
   };
 }
 
-export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, onUrlChange }: Props) {
+export function WebViewer({ instanceKey, initialUrl, initialTabs, hidden, pendingNavigate, onUrlChange, onRunningChange, onTabsChange }: Props) {
   const startUrl = initialUrl && initialUrl.length > 0 ? initialUrl : DEFAULT_URL;
   // If a navigation is already queued when we first mount — the common case
   // where clicking a link BOTH opens the Web tab and requests the URL — load
@@ -108,10 +118,27 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
   // guest page hasn't attached yet, so the early src change is dropped.
   const mountUrl = pendingNavigate ? normalizeUrl(pendingNavigate.url) : startUrl;
 
-  const nextTabIdRef = useRef(2);
-  const [tabs, setTabs] = useState<WebTab[]>([makeTab(1, mountUrl)]);
-  const [activeId, setActiveId] = useState(1);
-  const [address, setAddress] = useState(mountUrl);
+  // Restore the saved tab set from the last run (all tabs, not just the
+  // active one). A queued navigation replaces the restored ACTIVE tab's
+  // URL — same construction-time reasoning as `mountUrl` above. Computed
+  // once; `initialState` runs only on first render.
+  const restoredRef = useRef<{ tabs: WebTab[]; active: number } | null>(null);
+  if (restoredRef.current === null) {
+    const urls = (initialTabs?.urls ?? []).filter((u) => typeof u === 'string' && u.length > 0);
+    if (urls.length > 0) {
+      const restored = urls.map((u, i) => makeTab(i + 1, u));
+      const active = Math.min(Math.max(initialTabs?.active ?? 0, 0), restored.length - 1);
+      if (pendingNavigate) restored[active] = makeTab(restored[active].id, mountUrl);
+      restoredRef.current = { tabs: restored, active };
+    } else {
+      restoredRef.current = { tabs: [makeTab(1, mountUrl)], active: 0 };
+    }
+  }
+
+  const nextTabIdRef = useRef(restoredRef.current.tabs.length + 1);
+  const [tabs, setTabs] = useState<WebTab[]>(restoredRef.current.tabs);
+  const [activeId, setActiveId] = useState(restoredRef.current.tabs[restoredRef.current.active].id);
+  const [address, setAddress] = useState(restoredRef.current.tabs[restoredRef.current.active].committedUrl);
 
   const webviewRefs = useRef(new Map<number, WebviewLike>());
   const wiredRef = useRef(new Set<number>());
@@ -123,6 +150,63 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0];
   const activeWebview = () => webviewRefs.current.get(activeIdRef.current) ?? null;
+
+  // Suspended = tabs kept, guest processes gone. Stopping snapshots each
+  // tab's current URL into `initialSrc` and unmounts every <webview>
+  // (which destroys its renderer process); resuming re-renders them, so
+  // each tab reloads at the URL it was stopped on. Page state (scroll,
+  // forms, history) does not survive a stop — that's the point: zero
+  // background cost.
+  const [suspended, setSuspended] = useState(false);
+  const suspendedRef = useRef(suspended);
+  suspendedRef.current = suspended;
+
+  const stopBrowser = useCallback(() => {
+    if (suspendedRef.current) return;
+    // Best effort — a tab's DevTools window must not outlive its page.
+    for (const contentsId of contentsIdsRef.current.values()) {
+      window.api.closeWebviewDevTools(contentsId).catch((): void => undefined);
+    }
+    contentsIdsRef.current.clear();
+    setTabs((prev) => prev.map((t) => ({
+      ...t,
+      initialSrc: t.committedUrl,
+      loading: false,
+      canBack: false,
+      canForward: false,
+      devtoolsOpen: false,
+    })));
+    setSuspended(true);
+  }, []);
+
+  const resumeBrowser = useCallback(() => setSuspended(false), []);
+
+  // Report the guest-process state up for the Web tab's "running" dot.
+  // On unmount the instance is gone entirely, so report not-running.
+  useEffect(() => {
+    onRunningChange?.(instanceKey, !suspended);
+  }, [instanceKey, suspended, onRunningChange]);
+  useEffect(() => () => onRunningChange?.(instanceKey, false), [instanceKey, onRunningChange]);
+
+  // Reopening the Web tab wakes a stopped browser — the stored tabs
+  // reload at their last URLs.
+  const prevHiddenRef = useRef(hidden);
+  useEffect(() => {
+    const wasHidden = prevHiddenRef.current;
+    prevHiddenRef.current = hidden;
+    if (wasHidden && !hidden && suspendedRef.current) setSuspended(false);
+  }, [hidden]);
+
+  // Stop requests from the command bar's Web-tab control (App dispatches
+  // with the view key, so only the matching instance reacts).
+  useEffect(() => {
+    const onStop = (e: Event) => {
+      const detail = (e as CustomEvent<{ key: string }>).detail;
+      if (detail?.key === instanceKey) stopBrowser();
+    };
+    window.addEventListener('vyb-web-stop', onStop);
+    return () => window.removeEventListener('vyb-web-stop', onStop);
+  }, [instanceKey, stopBrowser]);
 
   const updateTab = useCallback((tabId: number, patch: Partial<WebTab>) => {
     setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, ...patch } : t)));
@@ -225,6 +309,17 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
     });
   }, [updateTab]);
 
+  // Bubble the full tab set up so App.tsx persists it to settings.webTabs
+  // (debounced + deduped there) — this is what lets EVERY tab survive a
+  // Vyb restart, not just the active one.
+  useEffect(() => {
+    if (!onTabsChange) return;
+    onTabsChange(instanceKey, {
+      urls: tabs.map((t) => t.committedUrl),
+      active: Math.max(0, tabs.findIndex((t) => t.id === activeId)),
+    });
+  }, [instanceKey, tabs, activeId, onTabsChange]);
+
   // Bubble the ACTIVE tab's URL up so App.tsx can persist it to
   // settings.webUrls. Skip when it still matches the initial URL.
   useEffect(() => {
@@ -243,6 +338,13 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
     handledNonceRef.current = pendingNavigate.nonce;
     const target = normalizeUrl(pendingNavigate.url);
     setAddress(target);
+    if (suspendedRef.current) {
+      // A stopped browser wakes on an external navigation; the fresh
+      // <webview> mounts with the target as its src.
+      updateTab(activeIdRef.current, { committedUrl: target, initialSrc: target });
+      setSuspended(false);
+      return;
+    }
     updateTab(activeIdRef.current, { committedUrl: target });
     const el = activeWebview();
     if (el) el.src = target;
@@ -281,6 +383,11 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
   const submit = () => {
     const target = normalizeUrl(address);
     setAddress(target);
+    if (suspendedRef.current) {
+      updateTab(activeIdRef.current, { committedUrl: target, initialSrc: target });
+      setSuspended(false);
+      return;
+    }
     updateTab(activeIdRef.current, { committedUrl: target });
     const el = activeWebview();
     if (el) el.src = target;
@@ -375,8 +482,11 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
         </button>
         <button
           className="web-viewer-btn"
-          onClick={() => activeTab?.loading ? activeWebview()?.stop() : activeWebview()?.reload()}
-          title={activeTab?.loading ? 'Stop' : 'Reload'}
+          onClick={() => {
+            if (suspended) { resumeBrowser(); return; }
+            if (activeTab?.loading) activeWebview()?.stop(); else activeWebview()?.reload();
+          }}
+          title={suspended ? 'Start the browser again' : activeTab?.loading ? 'Stop' : 'Reload'}
         >
           {activeTab?.loading ? (
             // Spinning loader doubling as a stop button while the page loads.
@@ -419,6 +529,7 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
         <button
           className={`web-viewer-btn${activeTab?.devtoolsOpen ? ' is-active' : ''}`}
           onClick={toggleDevTools}
+          disabled={suspended}
           title={activeTab?.devtoolsOpen ? 'Close DevTools' : 'Open DevTools'}
         >
           {/* Wrench / inspector glyph — close enough to the standard
@@ -429,7 +540,16 @@ export function WebViewer({ instanceKey, initialUrl, hidden, pendingNavigate, on
           </svg>
         </button>
       </div>
-      {tabs.map((tab) => (
+      {suspended ? (
+        <div className="web-viewer-suspended">
+          <svg width="28" height="28" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" opacity={0.5}>
+            <path d="M8 2v6" />
+            <path d="M4.2 4.5a5 5 0 1 0 7.6 0" />
+          </svg>
+          <span>Browser stopped — {tabs.length === 1 ? 'the tab is' : `${tabs.length} tabs are`} kept.</span>
+          <button className="browse-btn" onClick={resumeBrowser}>Start browser</button>
+        </div>
+      ) : tabs.map((tab) => (
         <webview
           key={tab.id}
           // eslint-disable-next-line @typescript-eslint/no-explicit-any

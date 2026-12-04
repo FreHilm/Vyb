@@ -5942,6 +5942,31 @@ select option {
   color: var(--c-blue);
 }
 
+/* Stopped-browser placeholder: shown in place of the webviews while the
+   guest processes are shut down (tabs + URLs are kept in memory). */
+.web-viewer-suspended {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--c-overlay1);
+  font-size: 13px;
+  background: var(--c-base);
+}
+
+/* Stop control embedded in the command bar's Web tab — shown while the
+   active view's in-app browser has live guest processes. Green doubles
+   as the "running" indicator; hover turns it red to signal "stop". */
+.command-bar-tab-webstop {
+  color: var(--c-green);
+  opacity: 0.85;
+}
+.command-bar-tab-webstop:hover {
+  color: var(--c-red);
+}
+
 .kanban-iframe {
   flex: 1;
   border: 0;

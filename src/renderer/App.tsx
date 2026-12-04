@@ -2001,6 +2001,33 @@ export function App() {
     savePaneSizes({ webUrls: { ...current, [key]: url } });
   }, [savePaneSizes]);
 
+  // Persist the full tab set per view (settings.webTabs) so every browser
+  // tab survives a restart. WebViewer reports on each tab change; skip
+  // the save when nothing actually differs (tab state patches like
+  // loading/title fire this too).
+  const handleWebTabsChange = useCallback((key: string, next: { urls: string[]; active: number }) => {
+    const current = settingsRef.current.webTabs || {};
+    const prev = current[key];
+    if (prev
+      && prev.active === next.active
+      && prev.urls.length === next.urls.length
+      && prev.urls.every((u, i) => u === next.urls[i])) return;
+    savePaneSizes({ webTabs: { ...current, [key]: next } });
+  }, [savePaneSizes]);
+
+  // View keys whose in-app browser currently has LIVE guest processes
+  // (webviews mounted, not stopped via the browser's power button).
+  // Drives the "running" dot on the command bar's Web tab.
+  const [webAliveKeys, setWebAliveKeys] = useState<Set<string>>(new Set());
+  const handleWebRunningChange = useCallback((key: string, running: boolean) => {
+    setWebAliveKeys((prev) => {
+      if (prev.has(key) === running) return prev;
+      const next = new Set(prev);
+      if (running) next.add(key); else next.delete(key);
+      return next;
+    });
+  }, []);
+
   // Track an unclamped "logical width" that accumulates each mousemove
   // delta from ResizeHandle. The visible width + compact flag are derived
   // from it. Without this, deltas that would push the visible width past
@@ -2553,6 +2580,14 @@ export function App() {
           agentSplitPercent={agentSplitPercent}
           kanbanEnabled={settings.functionKanbanEnabled !== false}
           webEnabled={settings.functionWebEnabled !== false}
+          webAlive={activeViewKey ? webAliveKeys.has(activeViewKey) : false}
+          onStopWeb={() => {
+            if (!activeViewKey) return;
+            // The tabs live in the matching WebViewer's state, so the stop
+            // is delivered as an event rather than lifted state — same
+            // pattern as 'open-url-in-browser' / 'open-file-in-explorer'.
+            window.dispatchEvent(new CustomEvent('vyb-web-stop', { detail: { key: activeViewKey } }));
+          }}
           externalApps={settings.externalApps || []}
           filesShowChanges={activeViewKey ? showChangedFilesViews.has(activeViewKey) : false}
           onSetFilesShowChanges={(next) => {
@@ -2748,9 +2783,12 @@ export function App() {
                   key={key}
                   instanceKey={key}
                   initialUrl={initialUrl}
+                  initialTabs={settings.webTabs?.[key]}
                   hidden={!visible}
                   pendingNavigate={nav}
                   onUrlChange={handleWebUrlChange}
+                  onRunningChange={handleWebRunningChange}
+                  onTabsChange={handleWebTabsChange}
                 />
               );
             })}
