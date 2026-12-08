@@ -83,6 +83,12 @@ Tuning constants (`src/main/ipc-handlers.ts`): `COALESCE_WINDOW_MS = 5`, `COALES
 
 **Coalesce flush triggers**: 5 ms inactivity timer **or** ≥5 KB accumulated (`flushCoalesced` is called from both paths and on PTY exit, before `clearCoalesced` releases the state).
 
+### Tiled Agent View
+
+Several agent chats in a grid (`TiledGrid.tsx`, layout helpers in `src/renderer/lib/tile-layout.ts`, max 9 tiles). Cmd+click (macOS) / Ctrl+click (Linux/Windows) a profile or session row in the sidebar to add or remove it; View → Toggle Tiled View (`CmdOrCtrl+Shift+\`) switches the grid on/off. The tile set (`tiledViewKeys`, view keys `profileId` or `profileId|parallelId`) and on/off state (`tiledViewActive`) persist in settings.
+
+The grid never owns terminals: each tile renders an empty slot `<div>`, and `TerminalPane` / `ParallelAgentTerminal` **reparent their existing xterm element** into it (WebGL is dropped before the DOM move and re-activated once visible). PTYs, scrollback and flow control are untouched. Slot refits go through `settledFit` like the panes. While tiled, split view is one grid-level flag (`tiledSplit`, persisted as `tiledViewSplit`): the grid becomes the left pane and the focused tile's Files/Kanban/Web the right pane, which follows focus between tiles (carrying its kind over). Opening any of those tabs while tiled turns it on, the Agent tab or the split toggle turns it off, and a fresh grid inherits the on-screen view's split. Overlays carried onto non-split views are closed again when the grid goes away.
+
 ### Shell Terminals (ShellPane)
 
 `ShellPane.tsx` manages multiple side-by-side shell terminals per profile. Each profile's ShellPane persists across profile switches (rendered in hidden wrappers). Terminal xterm.js instances are recreated when becoming visible (PTY stays alive). Width-resizable splits with visible dividers between panels. Key shortcuts: `Ctrl+Cmd+=` to split, `Ctrl+Cmd+-` to close.

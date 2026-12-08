@@ -30,6 +30,13 @@ interface TerminalPaneProps {
    * (e.g. `--resume <id>` for a chosen session), consuming them. Used to
    * start a specific session in place. */
   consumeStartupArgs?: (profileId: string) => string[] | undefined;
+  /** Tiled view: per-profile slot elements from TiledGrid. Non-null only
+   * while the grid is showing; each tiled profile's xterm element is moved
+   * into its slot (and back into this pane when it leaves the grid). */
+  tileSlots?: Map<string, HTMLDivElement> | null;
+  /** Tiled view: the profile whose tile has focus, or null when the focused
+   * tile is a parallel session (so no profile terminal grabs focus). */
+  tiledFocusId?: string | null;
 }
 
 interface TerminalInstance {
@@ -529,6 +536,21 @@ function deactivateWebgl(instance: TerminalInstance): void {
   }
 }
 
+/** Move an instance's element under `host` (no-op if already there). WebGL
+ * is dropped first so no context survives a DOM move; callers re-activate
+ * it once the element is visible again. */
+function moveInstanceTo(instance: TerminalInstance, host: HTMLElement): void {
+  if (instance.element.parentElement === host) return;
+  deactivateWebgl(instance);
+  host.appendChild(instance.element);
+}
+
+/** Fit floor: anything smaller is a transient mid-layout size. 100×60 px
+ * ≈ 12 cols × 4 rows minimum. */
+function hostTooSmall(host: HTMLElement): boolean {
+  return host.clientWidth < 100 || host.clientHeight < 60;
+}
+
 export function TerminalPane({
   profiles,
   activeProfileId,
@@ -541,6 +563,8 @@ export function TerminalPane({
   splitWidth = null,
   webEnabled = false,
   consumeStartupArgs,
+  tileSlots = null,
+  tiledFocusId = null,
 }: TerminalPaneProps) {
   // Keep the latest consumer in a ref — the PTY-creation callback is set up
   // once per terminal, so a captured prop could go stale.
@@ -627,6 +651,63 @@ export function TerminalPane({
     }
   }, [initialized, settings.agentFontSize, settings.baseHue]);
 
+  // Fit an instance to `host` and, on its first successful fit, spawn the
+  // PTY at those dimensions (lazy creation — see CLAUDE.md "Terminal
+  // Lifecycle"). Later calls just push a debounced resize.
+  const profilesRef = useRef(profiles);
+  profilesRef.current = profiles;
+  const fitAndMaybeSpawn = (id: string, instance: TerminalInstance, host: HTMLElement): boolean => {
+    // Don't fit before the parent layout has settled — a fit on a half-
+    // sized container locks cols at a tiny value and the agent will
+    // render all subsequent output at that width.
+    if (!instance.opened || hostTooSmall(host)) return false;
+    instance.fitAddon.fit();
+    if (!instance.ptyCreated) {
+      instance.ptyCreated = true;
+      const profile = profilesRef.current.find((p) => p.id === id);
+      if (profile) {
+        const startupArgs = consumeStartupArgsRef.current?.(id);
+        window.api.createTerminal(id, profile, undefined, undefined, startupArgs).then(() => {
+          instance.lastCols = instance.terminal.cols;
+          instance.lastRows = instance.terminal.rows;
+          window.api.resizeTerminal(id, instance.terminal.cols, instance.terminal.rows);
+        });
+      }
+    } else {
+      // Debounced resize — only sends to PTY if dimensions actually changed
+      resizeIfChanged(id, instance);
+    }
+    return true;
+  };
+
+  // Open (first time), move under `host`, show, WebGL on, then fit/spawn on
+  // the next frame. `wantFocus` focuses the terminal only when the focused
+  // agent actually changed and focus isn't already inside `host` (a click
+  // into a tile already focused its xterm — don't jump twice).
+  const showInHost = (id: string, instance: TerminalInstance, host: HTMLElement, wantFocus: boolean) => {
+    // Move first so xterm is opened inside the (visible) host — never in
+    // the display:none home container while tiled.
+    moveInstanceTo(instance, host);
+    const profileForOpen = profiles.find((p) => p.id === id);
+    openTerminal(
+      instance,
+      settings.gpuAcceleration,
+      id,
+      profileForOpen?.workingDirectory ?? '',
+      webEnabledRef,
+    );
+    instance.element.style.display = 'block';
+    activateWebgl(instance, settings.gpuAcceleration);
+
+    requestAnimationFrame(() => {
+      if (!fitAndMaybeSpawn(id, instance, host)) return;
+      if (wantFocus && focusedAgentRef.current !== id) {
+        focusedAgentRef.current = id;
+        if (!host.contains(document.activeElement)) instance.terminal.focus();
+      }
+    });
+  };
+
   // Show/hide agent terminals.
   // focusedAgentRef remembers which profile's terminal this effect last
   // focused. The effect re-runs on every dependency identity change (e.g.
@@ -634,6 +715,29 @@ export function TerminalPane({
   // shell on those re-runs was a bug — so focus only moves when the shown
   // agent actually changes (profile switch, or pane coming back from hidden).
   useEffect(() => {
+    const home = agentContainerRef.current;
+
+    // Tiled view: every profile with a slot is shown in it; the rest go
+    // back home hidden. The pane container itself is display:none.
+    if (tileSlots) {
+      if (tiledFocusId === null) focusedAgentRef.current = null;
+      agentTerminalsRef.current.forEach((instance, id) => {
+        const slot = tileSlots.get(id);
+        if (slot) {
+          showInHost(id, instance, slot, id === tiledFocusId);
+        } else {
+          if (home) moveInstanceTo(instance, home);
+          instance.element.style.display = 'none';
+          deactivateWebgl(instance);
+        }
+      });
+      return;
+    }
+
+    // Leaving tiled view: bring any element still parked in a (possibly
+    // detached) slot back into this pane before the normal logic runs.
+    if (home) agentTerminalsRef.current.forEach((instance) => moveInstanceTo(instance, home));
+
     if (hidden) {
       focusedAgentRef.current = null;
       agentTerminalsRef.current.forEach((instance) => {
@@ -644,62 +748,59 @@ export function TerminalPane({
     }
 
     agentTerminalsRef.current.forEach((instance, id) => {
-      if (id === activeProfileId) {
-        const profileForOpen = profiles.find((p) => p.id === id);
-        openTerminal(
-          instance,
-          settings.gpuAcceleration,
-          id,
-          profileForOpen?.workingDirectory ?? '',
-          webEnabledRef,
-        );
-        instance.element.style.display = 'block';
-        activateWebgl(instance, settings.gpuAcceleration);
-
-        requestAnimationFrame(() => {
-          // Don't fit before the parent grid has settled — a fit on a half-
-          // sized container locks cols at a tiny value and the agent will
-          // render all subsequent output at that width.
-          const ac = agentContainerRef.current;
-          if (!ac || ac.clientWidth < 100 || ac.clientHeight < 60) return;
-          instance.fitAddon.fit();
-          if (focusedAgentRef.current !== id) {
-            focusedAgentRef.current = id;
-            instance.terminal.focus();
-          }
-
-          if (!instance.ptyCreated) {
-            instance.ptyCreated = true;
-            const profile = profiles.find((p) => p.id === id);
-            if (profile) {
-              const startupArgs = consumeStartupArgsRef.current?.(id);
-              window.api.createTerminal(id, profile, undefined, undefined, startupArgs).then(() => {
-                instance.lastCols = instance.terminal.cols;
-                instance.lastRows = instance.terminal.rows;
-                window.api.resizeTerminal(id, instance.terminal.cols, instance.terminal.rows);
-              });
-            }
-          } else {
-            // Debounced resize — only sends to PTY if dimensions actually changed
-            resizeIfChanged(id, instance);
-          }
-        });
+      if (id === activeProfileId && home) {
+        showInHost(id, instance, home, true);
       } else {
         instance.element.style.display = 'none';
         deactivateWebgl(instance);
       }
     });
-  }, [activeProfileId, initialized, shellOpen, hidden, profiles]);
+  }, [activeProfileId, initialized, shellOpen, hidden, profiles, tileSlots, tiledFocusId]);
+
+  // Tiled view: one ResizeObserver per slot — fits that slot's terminal
+  // (and spawns its PTY if the slot had no size when it was first shown).
+  // Refits go through settledFit like the pane's own observer, so dragging
+  // a tile divider doesn't reflow scrollback on every tick; a not-yet-
+  // spawned PTY is fitted immediately.
+  useEffect(() => {
+    if (!tileSlots) return;
+    const cleanups: (() => void)[] = [];
+    tileSlots.forEach((slot, id) => {
+      let rafId: number | null = null;
+      const fitKey = `tile:${id}`;
+      const run = () => {
+        const inst = agentTerminalsRef.current.get(id);
+        if (!inst || inst.element.parentElement !== slot) return;
+        fitAndMaybeSpawn(id, inst, slot);
+      };
+      const observer = new ResizeObserver(() => {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          const inst = agentTerminalsRef.current.get(id);
+          if (inst && !inst.ptyCreated) run();
+          else settledFit(fitKey, run);
+        });
+      });
+      observer.observe(slot);
+      cleanups.push(() => {
+        if (rafId) cancelAnimationFrame(rafId);
+        cancelSettledFit(fitKey);
+        observer.disconnect();
+      });
+    });
+    return () => cleanups.forEach((c) => c());
+  }, [tileSlots]);
 
   // Focus the agent terminal when focusedPane switches to 'agent'
   useEffect(() => {
-    if (focusedPane.pane === 'agent' && activeProfileId && !hidden) {
-      const agentInst = agentTerminalsRef.current.get(activeProfileId);
+    const focusId = tileSlots ? tiledFocusId : activeProfileId;
+    if (focusedPane.pane === 'agent' && focusId && (tileSlots || !hidden)) {
+      const agentInst = agentTerminalsRef.current.get(focusId);
       if (agentInst && agentInst.opened) {
         agentInst.terminal.focus();
       }
     }
-  }, [focusedPane, activeProfileId, hidden]);
+  }, [focusedPane, activeProfileId, hidden, tileSlots, tiledFocusId]);
 
   // Refit when returning from hidden (README/Files/Kanban → terminal view).
   // Done in two passes — 50 ms catches a quickly-settled layout, 250 ms is a
@@ -707,7 +808,7 @@ export function TerminalPane({
   // down). Both honor the dimension floor so a transient mid-layout container
   // can't lock the PTY at a tiny cols value.
   useEffect(() => {
-    if (hidden) return;
+    if (hidden || tileSlots) return;
     const refit = () => {
       if (!activeProfileId) return;
       const agentInst = agentTerminalsRef.current.get(activeProfileId);
@@ -723,13 +824,13 @@ export function TerminalPane({
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [hidden, activeProfileId, shellOpen]);
+  }, [hidden, activeProfileId, shellOpen, tileSlots]);
 
   // Refit agent terminals on container resize — only fires on ACTUAL size changes,
   // not on profile switch. ResizeObserver fires once on initial .observe() — skip that.
   useEffect(() => {
     const agentContainer = agentContainerRef.current;
-    if (!agentContainer) return;
+    if (!agentContainer || tileSlots) return;
 
     let rafId: number | null = null;
 
@@ -760,14 +861,14 @@ export function TerminalPane({
       cancelSettledFit(fitKey);
       observer.disconnect();
     };
-  }, [activeProfileId, shellOpen]);
+  }, [activeProfileId, shellOpen, tileSlots]);
 
   return (
     <div
       className="terminal-pane agent-pane"
       ref={agentContainerRef}
       style={
-        hidden
+        hidden || tileSlots
           ? { display: 'none' }
           : splitWidth !== null
             ? { width: `${splitWidth}%`, flex: '0 0 auto', minHeight: 0, minWidth: 0 }

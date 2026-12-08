@@ -46,7 +46,9 @@ interface ProfileItemProps {
   /** True while the AI icon generator is running for this profile. Shows
    * a small overlay spinner so the sidebar reflects in-flight work. */
   iconGenerating?: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
+  /** In the tiled view's tile set — shows a small grid marker. */
+  isTiled?: boolean;
   onEdit: () => void;
   onStop: () => void;
   onReload: () => void;
@@ -78,6 +80,7 @@ export function ProfileItem({
   isRunning,
   showAgentBadge,
   iconGenerating = false,
+  isTiled = false,
   onClick,
   onEdit,
   onStop,
@@ -200,6 +203,11 @@ export function ProfileItem({
       </div>
       <div className="profile-info">
         <span className="profile-name">{profile.name}</span>
+        {isTiled && (
+          <span className="tile-marker" title="In tiled view">
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6}><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>
+          </span>
+        )}
         {hasUnsaved && (
           <span className="profile-unsaved" title="Unsaved changes">*</span>
         )}

@@ -453,6 +453,12 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.MENU_TOGGLE_SPLIT, handler);
   },
 
+  onMenuToggleTiled: (callback: () => void): (() => void) => {
+    const handler = () => callback();
+    ipcRenderer.on(IPC_CHANNELS.MENU_TOGGLE_TILED, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.MENU_TOGGLE_TILED, handler);
+  },
+
   formatDocument: (filePath: string, content: string): Promise<{ content?: string; error?: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.FILE_FORMAT, filePath, content),
 

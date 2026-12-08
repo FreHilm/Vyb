@@ -11,7 +11,9 @@ import { FileExplorer, type FileExplorerHandle } from './components/FileExplorer
 import { QuickOpenDialog } from './components/QuickOpenDialog';
 import { SessionPickerDialog } from './components/SessionPickerDialog';
 import { RemoteChatPane } from './components/RemoteChatPane';
-import { toastError } from './lib/toast';
+import { toastError, toastInfo } from './lib/toast';
+import { TiledGrid, type TileInfo } from './components/TiledGrid';
+import { MAX_TILES, tileKey, parseTileKey, statusKeyForTile } from './lib/tile-layout';
 import { openLink } from './lib/open-link';
 import { FindInFilesPanel } from './components/FindInFilesPanel';
 import { KanbanViewer } from './components/KanbanViewer';
@@ -237,6 +239,7 @@ declare global {
       onRemoteChatEvent: (callback: (event: RemoteChatEvent) => void) => () => void;
       onMenuFindInFiles: (callback: (payload: { withReplace: boolean }) => void) => () => void;
       onMenuToggleSplit: (callback: () => void) => () => void;
+      onMenuToggleTiled: (callback: () => void) => () => void;
       formatDocument: (filePath: string, content: string) => Promise<{ content?: string; error?: string }>;
       readFile: (filePath: string) => Promise<string | null>;
       readFileBinary: (filePath: string) => Promise<Uint8Array | null>;
@@ -420,6 +423,31 @@ export function App() {
   const [parallelAgents, setParallelAgents] = useState<Map<string, ParallelAgent>>(new Map());
   // Which parallel-agent the user is viewing (PTY id `parallel:<id>`); null = parent profile
   const [selectedParallelId, setSelectedParallelId] = useState<string | null>(null);
+  // ── Tiled agent view ──
+  // tiledKeys = the tile set (ordered view keys), tiledActive = the grid is
+  // on (the set survives leaving the grid). Both persisted in settings.
+  // tileSlots = slot elements reported by TiledGrid; terminals reparent
+  // their xterm elements into them.
+  const [tiledKeys, setTiledKeys] = useState<string[]>([]);
+  const tiledKeysRef = useRef<string[]>([]);
+  tiledKeysRef.current = tiledKeys;
+  const [tiledActive, setTiledActive] = useState(false);
+  // Split view while tiled is ONE grid-level flag (not per view): the grid
+  // is the left pane and Files/Kanban/Web of the focused tile the right
+  // one, so the right pane stays put while focus moves between tiles.
+  const [tiledSplit, setTiledSplit] = useState(false);
+  const tiledSplitRef = useRef(false);
+  tiledSplitRef.current = tiledSplit;
+  const [maximizedTileKey, setMaximizedTileKey] = useState<string | null>(null);
+  const [tileSlots, setTileSlots] = useState<Map<string, HTMLDivElement>>(new Map());
+  // Pruning stale tile keys must wait until profiles and the restored
+  // parallel-session list have arrived — the first render has neither.
+  const [profilesLoaded, setProfilesLoaded] = useState(false);
+  const [parallelListLoaded, setParallelListLoaded] = useState(false);
+  const [tileStateLoaded, setTileStateLoaded] = useState(false);
+  // Last view key that was a tile while focused — lets the grid survive
+  // its focused session tile disappearing (see the exit effect).
+  const lastFocusedTileRef = useRef<string | null>(null);
   // The parallel-agent id whose Stop button was clicked — drives the
   // confirm-dialog asking whether to discard the agent's work or save
   // it as a WIP commit on its branch.
@@ -704,6 +732,10 @@ export function App() {
         window.api.saveSettings(loaded).catch((): void => undefined);
       }
       setSettings(loaded);
+      setTiledKeys(Array.isArray(loaded.tiledViewKeys) ? loaded.tiledViewKeys : []);
+      setTiledActive(loaded.tiledViewActive === true);
+      setTiledSplit(loaded.tiledViewSplit === true);
+      setTileStateLoaded(true);
       setSidebarWidth(loaded.sidebarWidth);
       setSidebarCompact(loaded.sidebarCompact === true);
       logicalSidebarWidthRef.current = loaded.sidebarCompact === true
@@ -781,6 +813,7 @@ export function App() {
 
     Promise.all([window.api.getProfiles(), window.api.loadSettings()]).then(async ([loadedProfiles, loadedSettings]) => {
       setProfiles(loadedProfiles);
+      setProfilesLoaded(true);
       if (loadedProfiles.length > 0) {
         const lastId = loadedSettings.lastActiveProfileId;
         const lastProfile = lastId ? loadedProfiles.find((p) => p.id === lastId) : null;
@@ -1013,13 +1046,14 @@ export function App() {
     // respawns its agent). Without this fetch the sidebar would only
     // learn about agents via change events.
     window.api.listParallelAgents().then((agents) => {
+      setParallelListLoaded(true);
       if (!agents || agents.length === 0) return;
       setParallelAgents((prev) => {
         const next = new Map(prev);
         for (const a of agents) if (!next.has(a.id)) next.set(a.id, a);
         return next;
       });
-    }).catch((): void => undefined);
+    }).catch((): void => { setParallelListLoaded(true); });
 
     // Mirror parallel-agent state from main into the renderer
     const unsubParallelChange = window.api.onParallelAgentChange((agent) => {
@@ -1314,7 +1348,10 @@ export function App() {
     const timers = softDeleteTimersRef.current;
     for (const agent of parallelAgents.values()) {
       const isCompleted = agent.phase === 'completed';
-      const isSelected = selectedParallelId === agent.id && activeProfileId === agent.profileId;
+      // A visible tile counts as "being viewed" too, so a completed session
+      // shown in the grid is never auto-destroyed under the user.
+      const isSelected = (selectedParallelId === agent.id && activeProfileId === agent.profileId)
+        || (tiledActive && tiledKeys.includes(tileKey(agent.profileId, agent.id)));
       const hasInspected = inspectedParallelRef.current.has(agent.id);
       if (isCompleted && isSelected) {
         inspectedParallelRef.current.add(agent.id);
@@ -1336,7 +1373,7 @@ export function App() {
     return () => {
       // No cleanup on every render — timers persist across renders
     };
-  }, [parallelAgents, selectedParallelId, activeProfileId]);
+  }, [parallelAgents, selectedParallelId, activeProfileId, tiledActive, tiledKeys]);
   useEffect(() => {
     return () => {
       for (const t of softDeleteTimersRef.current.values()) clearTimeout(t);
@@ -2182,6 +2219,23 @@ export function App() {
       if (which === 'web') setWebRunning((prev) => ensureInSet(prev, key));
     };
 
+    // Tiled view: the grid always stays on screen. Files/Kanban/Web open
+    // as a right pane beside it (grid split); Agent closes that pane.
+    if (tiledActive && tiledKeys.length >= 2) {
+      if (tab === 'agent') {
+        tiledSplitRef.current = false;
+        setTiledSplit(false);
+        setFilesViews((prev) => removeFromSet(prev, key));
+        setKanbanViews((prev) => removeFromSet(prev, key));
+        setWebViews((prev) => removeFromSet(prev, key));
+        return;
+      }
+      tiledSplitRef.current = true;
+      setTiledSplit(true);
+      setSoleOverlay(tab);
+      return;
+    }
+
     // In split mode the Agent pane is permanently on the left; tapping
     // Agent is a no-op. Other tabs switch the RIGHT pane.
     if (splitViews.has(key)) {
@@ -2196,7 +2250,7 @@ export function App() {
       return;
     }
     setSoleOverlay(tab);
-  }, [activeViewKey, splitViews]);
+  }, [activeViewKey, splitViews, tiledActive, tiledKeys]);
 
   // Keyboard-nav targets — same-tab presses are no-ops, so ⌘1 from
   // Files goes to Agent and from Agent stays on Agent.
@@ -2216,11 +2270,72 @@ export function App() {
   // remembers its own split state. For a session the LEFT pane is the
   // session's own terminal (ParallelAgentTerminal) instead of the main
   // TerminalPane (see the hidden/splitWidth wiring below).
-  const splitMode = !!(activeViewKey && splitViews.has(activeViewKey));
+  // Tiled view: the grid always shows, and split is ONE grid-level flag
+  // (tiledSplit) — grid on the left, the focused tile's Files/Kanban/Web
+  // on the right. An overlay opened while tiledSplit is still off counts
+  // as split right away (an effect then syncs the flag), so it never
+  // covers the grid, not even for a frame.
+  const gridMode = tiledActive && tiledKeys.length >= 2;
+  const splitMode = gridMode
+    ? tiledSplit || filesVisible || kanbanVisible || webVisible
+    : !!(activeViewKey && splitViews.has(activeViewKey));
+  const tiledShowing = gridMode;
+  const tiledKeySet = useMemo(() => new Set(tiledKeys), [tiledKeys]);
+  const profileTileSlots = useMemo(() => {
+    const m = new Map<string, HTMLDivElement>();
+    tileSlots.forEach((el, k) => { if (!k.includes('|')) m.set(k, el); });
+    return m;
+  }, [tileSlots]);
+  const tileInfos = useMemo<TileInfo[]>(() => {
+    const colors: Record<AgentStatus, string> = {
+      ready: '#22c55e', working: '#3b82f6', 'needs-input': '#eab308', offline: '#6b7280',
+    };
+    const labels: Record<AgentStatus, string> = {
+      ready: 'Ready', working: 'Working', 'needs-input': 'Needs input', offline: 'Offline',
+    };
+    const out: TileInfo[] = [];
+    for (const key of tiledKeys) {
+      const { profileId, parallelId } = parseTileKey(key);
+      const p = profiles.find((x) => x.id === profileId);
+      if (!p) continue;
+      const st = statuses.get(statusKeyForTile(key)) ?? 'offline';
+      let subtitle: string | undefined;
+      if (parallelId) {
+        const pa = parallelAgents.get(parallelId);
+        if (!pa) continue;
+        subtitle = pa.kind === 'session' ? pa.taskTitle : `${pa.taskId} · ${pa.taskTitle}`;
+      }
+      out.push({
+        key,
+        title: p.name,
+        subtitle,
+        iconSrc: p.icon ? `local-file://${p.icon}?v=${iconRevision}` : undefined,
+        statusColor: colors[st],
+        statusLabel: labels[st],
+      });
+    }
+    return out;
+  }, [tiledKeys, profiles, parallelAgents, statuses, iconRevision]);
 
   const toggleSplit = useCallback(() => {
     const key = activeViewKey;
     if (!key) return;
+    if (tiledActive && tiledKeysRef.current.length >= 2) {
+      // Grid-level split: leaving it clears the focused view's overlay so
+      // the grid takes the whole area again; entering it opens Files on
+      // the right (the ensure effect below).
+      if (tiledSplitRef.current) {
+        tiledSplitRef.current = false;
+        setTiledSplit(false);
+        setFilesViews((p) => removeFromSet(p, key));
+        setKanbanViews((p) => removeFromSet(p, key));
+        setWebViews((p) => removeFromSet(p, key));
+      } else {
+        tiledSplitRef.current = true;
+        setTiledSplit(true);
+      }
+      return;
+    }
     setSplitViews((prev) => {
       const next = new Set(prev);
       if (next.has(key)) {
@@ -2243,7 +2358,7 @@ export function App() {
       }
       return next;
     });
-  }, [activeViewKey, filesViews, kanbanViews, webViews]);
+  }, [activeViewKey, filesViews, kanbanViews, webViews, tiledActive]);
 
   // View → Toggle Split View (and its Cmd+\ accelerator). The listener
   // mounts once; the ref keeps it pointed at the latest toggleSplit
@@ -2251,6 +2366,304 @@ export function App() {
   const toggleSplitRef = useRef(toggleSplit);
   toggleSplitRef.current = toggleSplit;
   useEffect(() => window.api.onMenuToggleSplit(() => toggleSplitRef.current()), []);
+
+  // ── Tiled agent view: handlers + effects ─────────────────────────────
+
+  // Close Files/Web/Kanban for a view so its tile shows the terminal (the
+  // viewers stay mounted in the background, as with the Agent tab).
+  const clearOverlaysFor = useCallback((key: string) => {
+    setFilesViews((prev) => removeFromSet(prev, key));
+    setKanbanViews((prev) => removeFromSet(prev, key));
+    setWebViews((prev) => removeFromSet(prev, key));
+  }, []);
+
+  // Which overlay the right pane shows right now (grid split mode carries
+  // it over to the newly focused tile so the pane doesn't change kind).
+  const rightPaneKindRef = useRef<'files' | 'kanban' | 'web'>('files');
+  if (filesVisible) rightPaneKindRef.current = 'files';
+  else if (kanbanVisible) rightPaneKindRef.current = 'kanban';
+  else if (webVisible) rightPaneKindRef.current = 'web';
+
+  // Views that got an overlay only because grid split carried it to them
+  // — closed again when the grid goes away, so showing such a view alone
+  // brings back its terminal rather than a full-size Files view.
+  const carriedOverlayKeysRef = useRef<Set<string>>(new Set());
+
+  // Prepare a view for getting focus in the grid. Grid without split: close
+  // its overlays so the grid shows at full size. Grid split: give it the
+  // right pane's current kind, so Files stays open on the right and now
+  // shows the focused tile's project.
+  const prepareTileFocus = useCallback((key: string) => {
+    if (!tiledSplitRef.current) {
+      clearOverlaysFor(key);
+      return;
+    }
+    if (!splitViewsRef.current.has(key)) carriedOverlayKeysRef.current.add(key);
+    const kind = rightPaneKindRef.current;
+    setFilesViews((prev) => kind === 'files' ? ensureInSet(prev, key) : removeFromSet(prev, key));
+    setKanbanViews((prev) => kind === 'kanban' ? ensureInSet(prev, key) : removeFromSet(prev, key));
+    setWebViews((prev) => kind === 'web' ? ensureInSet(prev, key) : removeFromSet(prev, key));
+    if (kind === 'files') setFilesRunning((prev) => ensureInSet(prev, key));
+    if (kind === 'kanban') setKanbanRunning((prev) => ensureInSet(prev, key));
+    if (kind === 'web') setWebRunning((prev) => ensureInSet(prev, key));
+  }, [clearOverlaysFor]);
+
+  // Set the grid-level split synchronously (the ref is read by
+  // prepareTileFocus in the same handler).
+  const enterGridSplit = useCallback((on: boolean) => {
+    tiledSplitRef.current = on;
+    setTiledSplit(on);
+  }, []);
+
+  // Grid gone (toggled off, < 2 tiles, or a non-tile view selected): drop
+  // the overlays grid split carried onto views that aren't split themselves.
+  const gridWasOnRef = useRef(false);
+  useEffect(() => {
+    const on = tiledActive && tiledKeys.length >= 2;
+    if (gridWasOnRef.current && !on) {
+      for (const k of carriedOverlayKeysRef.current) {
+        if (!splitViewsRef.current.has(k)) clearOverlaysFor(k);
+      }
+      carriedOverlayKeysRef.current.clear();
+    }
+    gridWasOnRef.current = on;
+  }, [tiledActive, tiledKeys, clearOverlaysFor]);
+
+  // Synchronously focus a view (no dir check) — used when the grid itself
+  // moves focus, so profile + session update in one batch.
+  const focusTileNow = useCallback((key: string) => {
+    const { profileId, parallelId } = parseTileKey(key);
+    setActiveProfileId(profileId);
+    selectParallel(parallelId);
+    prepareTileFocus(key);
+  }, [selectParallel, prepareTileFocus]);
+
+  const isTileableKey = useCallback((key: string): boolean => {
+    const { profileId, parallelId } = parseTileKey(key);
+    const p = profiles.find((x) => x.id === profileId);
+    if (!p || p.remoteAgent) return false;
+    return !parallelId || parallelAgents.has(parallelId);
+  }, [profiles, parallelAgents]);
+
+  // Plain click on a sidebar row (and mousedown in a tile). Sets profile +
+  // session together after the dir check, so no half-updated view key is
+  // ever rendered. A view in the tile set (re-)enters the grid with focus
+  // on it; anything else is shown alone by the exit effect below.
+  const handleSelectView = useCallback(async (profileId: string, parallelId: string | null) => {
+    if (!(await verifyProfileDir(profileId))) return;
+    stoppedRef.current.delete(profileId);
+    setActiveProfileId(profileId);
+    initializeProfile(profileId);
+    setHasUpdates((prev) => {
+      if (!prev.has(profileId)) return prev;
+      const next = new Set(prev);
+      next.delete(profileId);
+      return next;
+    });
+    selectParallel(parallelId);
+    const key = tileKey(profileId, parallelId);
+    const keys = tiledKeysRef.current;
+    if (keys.length >= 2 && keys.includes(key)) {
+      setTiledActive(true);
+      prepareTileFocus(key);
+    }
+  }, [verifyProfileDir, initializeProfile, selectParallel, prepareTileFocus]);
+
+  const removeTile = useCallback((key: string) => {
+    const next = tiledKeysRef.current.filter((k) => k !== key);
+    setTiledKeys(next);
+    setMaximizedTileKey((m) => (m === key ? null : m));
+    if (next.length < 2) {
+      setTiledActive(false);
+    } else if (tiledActive && key === activeViewKey) {
+      focusTileNow(next[0]);
+    }
+  }, [tiledActive, activeViewKey, focusTileNow]);
+
+  // Cmd (macOS) / Ctrl (else) + click in the sidebar.
+  const handleToggleTile = useCallback(async (profileId: string, parallelId: string | null) => {
+    const p = profiles.find((x) => x.id === profileId);
+    if (!p) return;
+    if (p.remoteAgent) {
+      toastInfo('Remote-agent chats can\'t be shown in the tiled view.');
+      return;
+    }
+    const key = tileKey(profileId, parallelId);
+    if (tiledKeysRef.current.includes(key)) {
+      removeTile(key);
+      return;
+    }
+    if (!(await verifyProfileDir(profileId))) return;
+    const cur = tiledKeysRef.current;
+    // Starting a grid: seed it with the view on screen (replacing a lone
+    // leftover key from an earlier grid). If the view on screen can't be a
+    // tile (remote agent, nothing selected), keep what the user has added.
+    const canSeed = !!activeViewKey && activeViewKey !== key
+      && isTileableKey(activeViewKey) && !cur.includes(activeViewKey);
+    const base = cur.length >= 2 || !canSeed ? cur : [activeViewKey as string];
+    const next = [...base, key];
+    if (next.length > MAX_TILES) {
+      toastInfo(`The tiled view holds at most ${MAX_TILES} chats.`);
+      return;
+    }
+    stoppedRef.current.delete(profileId);
+    initializeProfile(profileId);
+    setTiledKeys(next);
+    if (next.length >= 2) {
+      // A fresh grid keeps the on-screen view's split: agent | Files
+      // becomes grid | Files.
+      if (!tiledActive) enterGridSplit(!!activeViewKey && splitViewsRef.current.has(activeViewKey));
+      setTiledActive(true);
+      // Keep focus on the current view if it's tiled; else focus the new tile.
+      if (activeViewKey && next.includes(activeViewKey)) prepareTileFocus(activeViewKey);
+      else focusTileNow(key);
+    }
+  }, [profiles, activeViewKey, tiledActive, isTileableKey, verifyProfileDir, initializeProfile, removeTile, prepareTileFocus, focusTileNow, enterGridSplit]);
+
+  // View → Toggle Tiled View (Cmd/Ctrl+Shift+\).
+  const toggleTiled = useCallback(() => {
+    if (tiledActive) {
+      setTiledActive(false);
+      return;
+    }
+    const keys = tiledKeysRef.current;
+    if (keys.length < 2) {
+      toastInfo(`${window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl'}+click chats in the sidebar to add them to the tiled view.`);
+      return;
+    }
+    enterGridSplit(!!activeViewKey && splitViewsRef.current.has(activeViewKey));
+    setTiledActive(true);
+    if (activeViewKey && keys.includes(activeViewKey)) prepareTileFocus(activeViewKey);
+    else focusTileNow(keys[0]);
+  }, [tiledActive, activeViewKey, prepareTileFocus, focusTileNow, enterGridSplit]);
+  const toggleTiledRef = useRef(toggleTiled);
+  toggleTiledRef.current = toggleTiled;
+  useEffect(() => window.api.onMenuToggleTiled(() => toggleTiledRef.current()), []);
+
+  // Stop from the sidebar also takes the profile out of the grid (reload
+  // reuses handleStopProfile internally and must keep its tile).
+  const handleStopProfileFromSidebar = useCallback((profileId: string) => {
+    if (tiledKeysRef.current.includes(profileId)) removeTile(profileId);
+    handleStopProfile(profileId);
+  }, [removeTile, handleStopProfile]);
+
+  // Persist the tile set + on/off (only after the restore from settings).
+  useEffect(() => {
+    if (!tileStateLoaded) return;
+    const cur = settingsRef.current;
+    const savedKeys = cur.tiledViewKeys ?? [];
+    if (
+      savedKeys.length === tiledKeys.length
+      && savedKeys.every((k, i) => k === tiledKeys[i])
+      && (cur.tiledViewActive === true) === tiledActive
+      && (cur.tiledViewSplit === true) === tiledSplit
+    ) return;
+    // lastActiveProfileId is saved by its own effect without going through
+    // settings state — carry the live value so this write doesn't revert it.
+    const next = {
+      ...cur,
+      lastActiveProfileId: activeProfileIdRef.current ?? cur.lastActiveProfileId,
+      tiledViewKeys: tiledKeys,
+      tiledViewActive: tiledActive,
+      tiledViewSplit: tiledSplit,
+    };
+    setSettings(next);
+    window.api.saveSettings(next).catch((): void => undefined);
+  }, [tiledKeys, tiledActive, tiledSplit, tileStateLoaded]);
+
+  // An overlay opened on the focused tile some other way (a file link from
+  // a terminal, Ordna, keyboard nav) → show it as the grid's right pane.
+  useEffect(() => {
+    if (!tiledShowing || tiledSplit) return;
+    if (filesVisible || kanbanVisible || webVisible) enterGridSplit(true);
+  }, [tiledShowing, tiledSplit, filesVisible, kanbanVisible, webVisible, enterGridSplit]);
+
+  // Grid split on → the focused tile always has a right pane (on entering
+  // split, on launch restore, and after its overlay was closed).
+  useEffect(() => {
+    if (!tiledShowing || !tiledSplit || !activeViewKey) return;
+    if (filesVisible || kanbanVisible || webVisible) return;
+    prepareTileFocus(activeViewKey);
+  }, [tiledShowing, tiledSplit, activeViewKey, filesVisible, kanbanVisible, webVisible, prepareTileFocus]);
+
+  // Drop keys for deleted profiles / gone sessions (after both have loaded).
+  useEffect(() => {
+    if (!profilesLoaded || !parallelListLoaded || !tileStateLoaded) return;
+    setTiledKeys((prev) => {
+      const next = prev.filter(isTileableKey);
+      return next.length === prev.length ? prev : next;
+    });
+  }, [profilesLoaded, parallelListLoaded, tileStateLoaded, isTileableKey, tiledKeys]);
+
+  // Fewer than 2 tiles → no grid; a maximized key that left → un-maximize.
+  useEffect(() => {
+    if (tiledKeys.length < 2 && tiledActive) setTiledActive(false);
+    if (maximizedTileKey && !tiledKeys.includes(maximizedTileKey)) setMaximizedTileKey(null);
+  }, [tiledKeys, tiledActive, maximizedTileKey]);
+
+  // Grid on → make sure every tiled profile has a terminal (covers restore
+  // on launch, like the auto-init of the active profile).
+  useEffect(() => {
+    if (!tiledActive) return;
+    for (const k of tiledKeys) {
+      const { profileId } = parseTileKey(k);
+      if (!initialized.has(profileId) && !stoppedRef.current.has(profileId)) initializeProfile(profileId);
+    }
+  }, [tiledActive, tiledKeys, initialized, initializeProfile]);
+
+  // Grid on → resume tiled sessions restored as 'stopped' (as selecting one
+  // does), once per stop.
+  const tileResumeRequestedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!tiledActive) return;
+    for (const k of tiledKeys) {
+      const { parallelId } = parseTileKey(k);
+      if (!parallelId) continue;
+      const pa = parallelAgents.get(parallelId);
+      if (!pa) continue;
+      if (pa.phase !== 'stopped') {
+        tileResumeRequestedRef.current.delete(parallelId);
+      } else if (!tileResumeRequestedRef.current.has(parallelId)) {
+        tileResumeRequestedRef.current.add(parallelId);
+        window.api.resumeParallelSession(parallelId).then((res) => {
+          if (res && 'error' in res) toastError(`Could not resume session: ${res.error}`);
+        }).catch((): void => { toastError('Could not resume session.'); });
+      }
+    }
+  }, [tiledActive, tiledKeys, parallelAgents]);
+
+  // Launch with the grid restored: the restored selection is only a profile
+  // (sessions aren't remembered), so if it isn't a tile, focus the first
+  // tile instead of letting the effect below close the grid. One-shot.
+  const tileRestoreFocusedRef = useRef(false);
+  useEffect(() => {
+    if (tileRestoreFocusedRef.current || !profilesLoaded || !parallelListLoaded || !tileStateLoaded || !activeViewKey) return;
+    tileRestoreFocusedRef.current = true;
+    if (tiledActive && tiledKeys.length >= 2 && !tiledKeys.includes(activeViewKey)) focusTileNow(tiledKeys[0]);
+  }, [profilesLoaded, parallelListLoaded, tileStateLoaded, activeViewKey, tiledActive, tiledKeys, focusTileNow]);
+
+  // Leaving the grid: when the SETTLED active view isn't a tile (sidebar
+  // click on another chat, notification click, Ordna dispatch, keyboard
+  // nav…), show that view alone. The short settle skips transient keys
+  // while an async selection is half-applied.
+  useEffect(() => {
+    if (!profilesLoaded || !parallelListLoaded || !tileStateLoaded || !tileRestoreFocusedRef.current) return;
+    if (!tiledActive || !activeViewKey) return;
+    if (tiledKeys.includes(activeViewKey)) {
+      lastFocusedTileRef.current = activeViewKey;
+      return;
+    }
+    // The focused tile itself vanished (its session was stopped/destroyed
+    // and pruned) — move focus to another tile instead of closing the grid.
+    const last = lastFocusedTileRef.current;
+    if (last && !tiledKeys.includes(last) && tiledKeys.length >= 2) {
+      lastFocusedTileRef.current = null;
+      focusTileNow(tiledKeys[0]);
+      return;
+    }
+    const t = setTimeout(() => setTiledActive(false), 150);
+    return () => clearTimeout(t);
+  }, [tiledActive, activeViewKey, tiledKeys, profilesLoaded, parallelListLoaded, tileStateLoaded, focusTileNow]);
 
   // ⇧F12 Find All References (editor action in lib/monaco-definitions.ts):
   // open the Search panel pre-filled with the symbol as a whole-word query.
@@ -2527,10 +2940,12 @@ export function App() {
         dirtyProfileIds={dirtyProfileIds}
         navActive={navActive}
         onLayoutChange={handleLayoutChange}
-        onSelectProfile={handleSelectProfile}
+        onSelectView={handleSelectView}
+        onToggleTile={handleToggleTile}
+        tiledKeys={tiledKeySet}
         onEditProfile={handleEditProfile}
         onAddProfile={handleAddProfile}
-        onStopProfile={handleStopProfile}
+        onStopProfile={handleStopProfileFromSidebar}
         onReloadProfile={handleReloadProfile}
         onProfileContextMenu={openSessionMenu}
         workspaces={settings.workspaces}
@@ -2546,7 +2961,6 @@ export function App() {
         parallelAgents={[...parallelAgents.values()]}
         selectedParallelId={selectedParallelId}
         pendingIconGenerations={pendingIconGenerations}
-        onSelectParallel={selectParallel}
         onRunParallel={(id) => submitParallelTask(id)}
         onStopParallel={(id) => {
           // Show a confirmation dialog so an accidental Stop click doesn't
@@ -2639,7 +3053,9 @@ export function App() {
               activeProfileId={activeProfileId}
               initialized={initialized}
               shellOpen={shellOpen}
-              hidden={selectedParallelId !== null || !!activeProfile?.remoteAgent || (!splitMode && (filesVisible || kanbanVisible || webVisible))}
+              hidden={!tiledShowing && (selectedParallelId !== null || !!activeProfile?.remoteAgent || (!splitMode && (filesVisible || kanbanVisible || webVisible)))}
+              tileSlots={tiledShowing ? profileTileSlots : null}
+              tiledFocusId={selectedParallelId ? null : activeProfileId}
               settings={settings}
               focusedPane={focusedPane}
               navActive={navActive}
@@ -2652,6 +3068,21 @@ export function App() {
             />
             {splitMode && (
               <ResizeHandle direction="horizontal" onResize={handleAgentSplitResize} onResizeEnd={handleAgentSplitResizeEnd} />
+            )}
+            {tiledShowing && (
+              <TiledGrid
+                splitWidth={splitMode ? agentSplitPercent : null}
+                tiles={tileInfos}
+                focusedKey={activeViewKey}
+                maximizedKey={maximizedTileKey}
+                onFocusTile={(key) => {
+                  const { profileId, parallelId } = parseTileKey(key);
+                  handleSelectView(profileId, parallelId);
+                }}
+                onCloseTile={removeTile}
+                onToggleMaximize={(key) => setMaximizedTileKey((m) => (m === key ? null : key))}
+                onSlotsChange={setTileSlots}
+              />
             )}
             {/* Mount one FileExplorer per view in filesRunning. Same
                 persist-in-background pattern as Kanban / Web — keeps open
@@ -2804,8 +3235,10 @@ export function App() {
                   key={sa.id}
                   agent={sa}
                   settings={settings}
-                  hidden={!isSelected || (!splitMode && (filesVisible || kanbanVisible || webVisible))}
-                  splitWidth={isSelected && splitMode ? agentSplitPercent : null}
+                  hidden={tiledShowing || !isSelected || (!splitMode && (filesVisible || kanbanVisible || webVisible))}
+                  splitWidth={!tiledShowing && isSelected && splitMode ? agentSplitPercent : null}
+                  tileSlot={tiledShowing ? tileSlots.get(tileKey(sa.profileId, sa.id)) ?? null : null}
+                  focused={isSelected}
                 />
               );
             })}
@@ -2818,8 +3251,8 @@ export function App() {
                 <RemoteChatPane
                   key={p.id}
                   profile={p}
-                  hidden={!isActive || (!splitMode && (filesVisible || kanbanVisible || webVisible))}
-                  splitWidth={isActive && splitMode ? agentSplitPercent : null}
+                  hidden={tiledShowing || !isActive || (!splitMode && (filesVisible || kanbanVisible || webVisible))}
+                  splitWidth={!tiledShowing && isActive && splitMode ? agentSplitPercent : null}
                 />
               );
             })}

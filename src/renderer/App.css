@@ -8123,3 +8123,142 @@ select option {
 .app-sidebar-compact .workspace-dropdown-menu {
   left: 0;
 }
+
+/* ── Tiled agent view (TiledGrid.tsx) ── */
+.tiled-grid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--c-mantle);
+  overflow: hidden;
+}
+
+.tiled-row {
+  display: flex;
+  flex-direction: row;
+  min-height: 0;
+  min-width: 0;
+}
+
+.tiled-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--c-base);
+  border: 1px solid transparent;
+  overflow: hidden;
+}
+
+.tiled-cell.focused {
+  border-color: var(--c-blue);
+}
+
+.tiled-cell-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0 4px 0 6px;
+  background: var(--c-mantle);
+  border-bottom: 1px solid var(--c-surface0);
+  color: var(--c-subtext0);
+  font-size: 11px;
+  user-select: none;
+  cursor: default;
+}
+
+.tiled-cell.focused .tiled-cell-header {
+  color: var(--c-text);
+}
+
+.tiled-cell-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.tiled-cell-icon-empty {
+  background: var(--c-surface1);
+}
+
+.tiled-cell-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tiled-cell-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 1;
+}
+
+.tiled-cell-subtitle {
+  color: var(--c-overlay1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 2;
+  min-width: 0;
+}
+
+.tiled-cell-spacer {
+  flex: 1;
+}
+
+.tiled-cell-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--c-overlay1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tiled-cell-btn:hover {
+  background: var(--c-surface0);
+  color: var(--c-text);
+}
+
+/* The slot the terminals reparent into. Profile terminals are absolutely
+ * positioned (inset overridden below); parallel ones fill it at 100%. */
+.tiled-cell-body {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 4px 0 2px 6px;
+  background: var(--c-base);
+}
+
+.tiled-cell-body .terminal-instance {
+  top: 4px !important;
+  left: 6px !important;
+  right: 0 !important;
+  bottom: 2px !important;
+}
+
+.tile-marker {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  color: var(--c-blue);
+  opacity: 0.8;
+  vertical-align: middle;
+}
