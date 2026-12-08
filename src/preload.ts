@@ -580,6 +580,9 @@ contextBridge.exposeInMainWorld('api', {
   resumeParallelSession: (id: string): Promise<ParallelAgent | { error: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.PARALLEL_AGENT_RESUME_SESSION, id),
 
+  renameParallelSession: (id: string, name: string): Promise<ParallelAgent | { error: string }> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PARALLEL_AGENT_RENAME_SESSION, id, name),
+
   destroyParallelAgent: (id: string, discardWork?: boolean): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PARALLEL_AGENT_DESTROY, id, discardWork === true),
 
