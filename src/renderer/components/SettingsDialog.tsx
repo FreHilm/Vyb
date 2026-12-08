@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppSettings, ExternalApp, AgentConfig, DEFAULT_AGENTS } from '../../shared/types';
+import { DEFAULT_TERMINAL_FONT_FAMILY } from '../lib/terminal-style';
 
 // Built-in agent IDs that cannot be deleted
 const BUILTIN_AGENT_IDS = new Set(DEFAULT_AGENTS.map((a) => a.id));
@@ -268,6 +269,9 @@ export function SettingsDialog({
   const [agentFontWeightBold, setAgentFontWeightBold] = useState(settings.agentFontWeightBold);
   const [shellFontWeight, setShellFontWeight] = useState(settings.shellFontWeight);
   const [shellFontWeightBold, setShellFontWeightBold] = useState(settings.shellFontWeightBold);
+  const [terminalFontFamily, setTerminalFontFamily] = useState(settings.terminalFontFamily ?? '');
+  const [terminalLineHeight, setTerminalLineHeight] = useState(settings.terminalLineHeight ?? 1);
+  const [terminalLetterSpacing, setTerminalLetterSpacing] = useState(settings.terminalLetterSpacing ?? 0);
   const [iconProvider, setIconProvider] = useState(settings.iconProvider);
   const [geminiModel, setGeminiModel] = useState(settings.geminiModel);
   const [geminiApiKey, setGeminiApiKey] = useState(settings.geminiApiKey);
@@ -396,6 +400,9 @@ export function SettingsDialog({
       agentFontWeightBold,
       shellFontWeight,
       shellFontWeightBold,
+      terminalFontFamily: terminalFontFamily.trim(),
+      terminalLineHeight: Math.max(0.8, Math.min(2, terminalLineHeight || 1)),
+      terminalLetterSpacing: Math.max(-5, Math.min(10, terminalLetterSpacing || 0)),
       iconProvider,
       geminiModel,
       geminiApiKey,
@@ -909,6 +916,33 @@ export function SettingsDialog({
                 </table>
                 <span className="field-hint">
                   Weights are 100 (thin) → 900 (black) in 100-step increments — 400 = normal, 700 = bold.
+                </span>
+              </div>
+
+              <div className="field">
+                <span className="field-label">Terminal font</span>
+                <input
+                  type="text"
+                  value={terminalFontFamily}
+                  onChange={(e) => setTerminalFontFamily(e.target.value)}
+                  placeholder={DEFAULT_TERMINAL_FONT_FAMILY}
+                  spellCheck={false}
+                  style={{ fontFamily: terminalFontFamily || undefined }}
+                />
+                <div className="field-row" style={{ marginTop: 8, gap: 12, alignItems: 'center' }}>
+                  <label className="field-hint" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    Line height{' '}
+                    <input type="number" min={0.8} max={2} step={0.05} value={terminalLineHeight}
+                      onChange={(e) => setTerminalLineHeight(Number(e.target.value))} style={{ width: 70 }} />
+                  </label>
+                  <label className="field-hint" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    Letter spacing (px){' '}
+                    <input type="number" min={-5} max={10} step={0.5} value={terminalLetterSpacing}
+                      onChange={(e) => setTerminalLetterSpacing(Number(e.target.value))} style={{ width: 70 }} />
+                  </label>
+                </div>
+                <span className="field-hint">
+                  Comma-separated font families, as installed on this system (e.g. "JetBrains Mono"). Empty = platform default. Applies to agent, shell and Kanban terminals.
                 </span>
               </div>
 

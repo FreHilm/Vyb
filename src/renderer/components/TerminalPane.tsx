@@ -7,6 +7,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { Profile, AppSettings } from '../../shared/types';
 import { getTerminalTheme } from '../theme';
+import { loadImageAddon, terminalFontOptions, terminalStyleKey } from '../lib/terminal-style';
 import { terminalLinkHandler } from '../lib/open-link';
 
 interface TerminalPaneProps {
@@ -305,11 +306,12 @@ function createTerminalInstance(
   kind: 'agent' | 'shell',
   fontWeight: number,
   fontWeightBold: number,
+  fontOpts: ReturnType<typeof terminalFontOptions>,
 ): TerminalInstance {
   const terminal = new Terminal({
     cursorBlink: true,
     fontSize,
-    fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+    ...fontOpts,
     fontWeight: fontWeight as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900,
     fontWeightBold: fontWeightBold as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900,
     theme,
@@ -324,6 +326,7 @@ function createTerminalInstance(
 
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
+  loadImageAddon(terminal);
 
   const element = document.createElement('div');
   element.className = 'terminal-instance';
@@ -553,17 +556,23 @@ export function TerminalPane({
     };
   }, []);
 
+  const styleKey = terminalStyleKey(settings);
+
   // Apply settings changes to agent terminals
   useEffect(() => {
     const theme = getTerminalTheme(settings.baseHue, settings.darkness, settings.textLightness);
+    const fontOpts = terminalFontOptions(settings);
     agentTerminalsRef.current.forEach((instance) => {
       instance.terminal.options.fontSize = settings.agentFontSize;
+      instance.terminal.options.fontFamily = fontOpts.fontFamily;
+      instance.terminal.options.lineHeight = fontOpts.lineHeight;
+      instance.terminal.options.letterSpacing = fontOpts.letterSpacing;
       instance.terminal.options.fontWeight = settings.agentFontWeight as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
       instance.terminal.options.fontWeightBold = settings.agentFontWeightBold as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
       instance.terminal.options.theme = theme;
       if (instance.opened) instance.fitAddon.fit();
     });
-  }, [settings.baseHue, settings.darkness, settings.agentFontSize, settings.agentFontWeight, settings.agentFontWeightBold]);
+  }, [settings.baseHue, settings.darkness, settings.agentFontSize, settings.agentFontWeight, settings.agentFontWeightBold, styleKey]);
 
   // Create xterm.js instances for initialized profiles, dispose removed ones
   useEffect(() => {
@@ -592,6 +601,7 @@ export function TerminalPane({
         'agent',
         settings.agentFontWeight,
         settings.agentFontWeightBold,
+        terminalFontOptions(settings),
       );
       agentTerminalsRef.current.set(profileId, instance);
     }

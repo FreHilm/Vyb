@@ -102,6 +102,12 @@ export interface AppSettings {
   agentFontWeightBold: number;   // xterm agent bold (default 700)
   shellFontWeight: number;       // xterm shell terminal (default 400)
   shellFontWeightBold: number;   // xterm shell bold (default 700)
+  /** CSS font-family for all xterm terminals. Empty = platform default stack. */
+  terminalFontFamily?: string;
+  /** xterm lineHeight multiplier (default 1.0). */
+  terminalLineHeight?: number;
+  /** xterm letterSpacing in px (default 0). */
+  terminalLetterSpacing?: number;
   iconProvider: 'gemini' | 'openai'; // Which AI to use for icon generation
   geminiModel: string; // Gemini model for image generation
   geminiApiKey: string; // Google Gemini API key

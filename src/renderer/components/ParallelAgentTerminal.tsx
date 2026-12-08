@@ -5,6 +5,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import { AppSettings, ParallelAgent } from '../../shared/types';
 import { getTerminalTheme } from '../theme';
+import { loadImageAddon, terminalFontOptions, terminalStyleKey } from '../lib/terminal-style';
 import { setupTerminalDrop, debouncedPtyResize, makeTerminalKeyHandler } from './TerminalPane';
 
 interface Props {
@@ -25,6 +26,7 @@ export function ParallelAgentTerminal({ agent, settings, hidden, splitWidth = nu
   const termRef = useRef<{ terminal: Terminal; fitAddon: FitAddon; webglAddon?: WebglAddon } | null>(null);
   const ptyId = `parallel:${agent.id}`;
 
+  const styleKey = terminalStyleKey(settings);
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -33,13 +35,14 @@ export function ParallelAgentTerminal({ agent, settings, hidden, splitWidth = nu
     const terminal = new Terminal({
       cursorBlink: true,
       fontSize: settings.agentFontSize,
-      fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+      ...terminalFontOptions(settings),
       theme,
       allowProposedApi: true,
       macOptionIsMeta: false,
     });
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
+    loadImageAddon(terminal);
 
     const termEl = document.createElement('div');
     termEl.className = 'parallel-agent-terminal-instance';
@@ -102,7 +105,7 @@ export function ParallelAgentTerminal({ agent, settings, hidden, splitWidth = nu
       terminal.dispose();
       termRef.current = null;
     };
-  }, [ptyId, settings.baseHue, settings.darkness, settings.agentFontSize, settings.gpuAcceleration]);
+  }, [ptyId, settings.baseHue, settings.darkness, settings.agentFontSize, settings.gpuAcceleration, styleKey]);
 
   // Refit + focus when the pane is unhidden
   useEffect(() => {

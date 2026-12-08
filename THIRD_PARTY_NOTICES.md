@@ -17,6 +17,7 @@ with the MIT license of this project.
 | [@xterm/addon-clipboard](https://github.com/xtermjs/xterm.js) | MIT | Clipboard integration |
 | [@xterm/addon-serialize](https://github.com/xtermjs/xterm.js) | MIT | Terminal state serialization |
 | [@xterm/addon-web-links](https://github.com/xtermjs/xterm.js) | MIT | Clickable URLs in terminal |
+| [@xterm/addon-image](https://github.com/xtermjs/xterm.js) | MIT | Inline images (Sixel, iTerm IIP) in terminals |
 | [node-pty](https://github.com/microsoft/node-pty) | MIT | Native pseudo-terminal bindings |
 | [@vscode/ripgrep](https://github.com/microsoft/vscode-ripgrep) | MIT | Bundled ripgrep binary for cross-file search (Find/Replace in Files) |
 | [telegram (GramJS)](https://github.com/gram-js/gramjs) | MIT | MTProto Telegram client for the Hermes remote-agent chat transport |
