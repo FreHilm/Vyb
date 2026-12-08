@@ -28,6 +28,10 @@ interface TiledGridProps {
   onCloseTile: (key: string) => void;
   onToggleMaximize: (key: string) => void;
   onSlotsChange: (slots: Map<string, HTMLDivElement>) => void;
+  /** Split view: the grid is the LEFT pane at this width % (negative flex
+   * order puts it ahead of the resize handle and the right overlay).
+   * Null = the grid fills the area. */
+  splitWidth?: number | null;
 }
 
 // Minimum cell size while dragging a divider. Kept above the terminals'
@@ -65,6 +69,7 @@ export function TiledGrid({
   onCloseTile,
   onToggleMaximize,
   onSlotsChange,
+  splitWidth = null,
 }: TiledGridProps) {
   const rows = computeTileRows(tiles.length);
   const rowsSig = rows.join(',');
@@ -141,7 +146,11 @@ export function TiledGrid({
   const isMax = maxRow !== -1;
 
   return (
-    <div className="tiled-grid" ref={gridRef}>
+    <div
+      className="tiled-grid"
+      ref={gridRef}
+      style={splitWidth != null ? { flex: `0 0 ${splitWidth}%`, order: -2 } : undefined}
+    >
       {tileRows.map((row, r) => {
         const rowHidden = isMax && r !== maxRow;
         return [

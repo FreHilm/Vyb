@@ -166,6 +166,8 @@ export interface AppSettings {
    * currently on. Restored on launch. */
   tiledViewKeys?: string[];
   tiledViewActive?: boolean;
+  /** Tiled view in split mode (grid left, Files/Kanban/Web right). */
+  tiledViewSplit?: boolean;
   /** Default Pull strategy used by the panel's primary Pull button.
    * 'merge' = plain `git pull` (the current behaviour).
    * 'rebase' = `git pull --rebase` (linear history).
