@@ -259,6 +259,9 @@ function buildMenu() {
         // Split view (agent left + Files/Kanban/Web right) for the active
         // profile — routed to the renderer, which owns the per-view state.
         { label: 'Toggle Split View', accelerator: 'CmdOrCtrl+\\', click: toggleSplitView },
+        // Tiled view: several agent chats in a grid (tile set is picked
+        // with Cmd/Ctrl+click in the sidebar; state lives in the renderer).
+        { label: 'Toggle Tiled View', accelerator: 'CmdOrCtrl+Shift+\\', click: toggleTiledView },
         { type: 'separator' as const },
         // macOS automatically appends its own "Enter Full Screen" item to
         // any menu titled "View" — adding our own there produced a
@@ -345,6 +348,12 @@ function newProfile() {
 function findInFiles(withReplace: boolean) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(IPC_CHANNELS.MENU_FIND_IN_FILES, { withReplace });
+  }
+}
+
+function toggleTiledView() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_CHANNELS.MENU_TOGGLE_TILED);
   }
 }
 

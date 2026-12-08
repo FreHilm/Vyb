@@ -161,6 +161,11 @@ export interface AppSettings {
    * state) starts in split view (agent | editor). Once the user toggles
    * split for a profile, that explicit choice persists and wins. */
   defaultSplitView?: boolean;
+  /** Tiled agent view: ordered view keys (`profileId` or
+   * `profileId|parallelId`) shown in the grid, and whether the grid is
+   * currently on. Restored on launch. */
+  tiledViewKeys?: string[];
+  tiledViewActive?: boolean;
   /** Default Pull strategy used by the panel's primary Pull button.
    * 'merge' = plain `git pull` (the current behaviour).
    * 'rebase' = `git pull --rebase` (linear history).
@@ -587,6 +592,7 @@ export const IPC_CHANNELS = {
    * `{ withReplace: boolean }`. */
   MENU_FIND_IN_FILES: 'menu:findInFiles',
   MENU_TOGGLE_SPLIT: 'menu:toggleSplit',
+  MENU_TOGGLE_TILED: 'menu:toggleTiled',
   /** List an agent's past sessions for a project (built-in agents only). */
   AGENT_LIST_SESSIONS: 'agent:listSessions',
   /** Spawn a free-form agent session in its own worktree (persistent,

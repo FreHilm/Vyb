@@ -23,7 +23,13 @@ interface SidebarProps {
   dirtyProfileIds?: Set<string>;
   navActive: boolean;
   onLayoutChange: (layout: SidebarLayout) => void;
-  onSelectProfile: (profileId: string) => void;
+  /** Plain click on a profile (parallelId null) or session row. */
+  onSelectView: (profileId: string, parallelId: string | null) => void;
+  /** Tile-modifier click (Cmd on macOS, Ctrl elsewhere): toggle the view in
+   * the tiled view's tile set. */
+  onToggleTile: (profileId: string, parallelId: string | null) => void;
+  /** View keys in the tile set — rows get a grid marker. */
+  tiledKeys: Set<string>;
   onEditProfile: (profile: Profile) => void;
   onAddProfile: () => void;
   onStopProfile: (profileId: string) => void;
@@ -34,7 +40,6 @@ interface SidebarProps {
   showAgentBadge: boolean;
   parallelAgents: ParallelAgent[];
   selectedParallelId: string | null;
-  onSelectParallel: (parallelId: string | null) => void;
   onRunParallel: (parallelId: string) => void;
   onStopParallel: (parallelId: string) => void;
   /** Profile IDs whose icon is currently being AI-generated. Each
@@ -58,6 +63,12 @@ interface SidebarProps {
     payload: { type: 'profile' | 'folder'; id: string },
     targetWorkspaceId: string,
   ) => void;
+}
+
+// Tile-modifier click: Cmd on macOS (Ctrl+click there is a right-click and
+// opens the context menu), Ctrl on Linux/Windows.
+function isTileModifier(e: React.MouseEvent): boolean {
+  return window.api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
 }
 
 const PARALLEL_PHASE_COLORS: Record<string, string> = {
@@ -85,6 +96,7 @@ function ParallelAgentRow({
   status,
   selected,
   hasUpdate,
+  isTiled = false,
   onSelect,
   onRun,
   onStop,
@@ -95,7 +107,8 @@ function ParallelAgentRow({
   /** Unseen update (completion / needs-input while not selected) — shows
    * the bell (expanded) / dot halo (compact) until the row is visited. */
   hasUpdate: boolean;
-  onSelect: () => void;
+  isTiled?: boolean;
+  onSelect: (e: React.MouseEvent) => void;
   onRun: () => void;
   onStop: () => void;
 }) {
@@ -126,6 +139,11 @@ function ParallelAgentRow({
           {/* Sessions have no task id (taskId holds the resumed session's
               UUID or 'new') — show just the title. */}
           {agent.kind === 'session' ? agent.taskTitle : `${agent.taskId} · ${agent.taskTitle}`}
+          {isTiled && (
+            <span className="tile-marker" title="In tiled view">
+              <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6}><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>
+            </span>
+          )}
         </span>
         <span className="parallel-agent-meta">
           {label}
@@ -226,7 +244,9 @@ export function Sidebar({
   statuses,
   layout: fullLayout,
   onLayoutChange: notifyLayoutChange,
-  onSelectProfile,
+  onSelectView,
+  onToggleTile,
+  tiledKeys,
   onEditProfile,
   onProfileContextMenu,
   onAddProfile,
@@ -240,7 +260,6 @@ export function Sidebar({
   navActive,
   parallelAgents,
   selectedParallelId,
-  onSelectParallel,
   onRunParallel,
   onStopParallel,
   pendingIconGenerations,
@@ -640,9 +659,10 @@ export function Sidebar({
             isRunning={initialized.has(profile.id)}
             showAgentBadge={showAgentBadge}
             iconGenerating={pendingIconGenerations?.has(profile.id) === true}
-            onClick={() => {
-              onSelectProfile(profile.id);
-              onSelectParallel(null);
+            isTiled={tiledKeys.has(profile.id)}
+            onClick={(e) => {
+              if (isTileModifier(e)) onToggleTile(profile.id, null);
+              else onSelectView(profile.id, null);
             }}
             onEdit={() => onEditProfile(profile)}
             onStop={() => onStopProfile(profile.id)}
@@ -659,9 +679,10 @@ export function Sidebar({
                 status={statuses.get(`parallel:${sa.id}`)}
                 selected={selectedParallelId === sa.id && profile.id === activeProfileId}
                 hasUpdate={hasUpdates.has(`parallel:${sa.id}`)}
-                onSelect={() => {
-                  onSelectProfile(profile.id);
-                  onSelectParallel(sa.id);
+                isTiled={tiledKeys.has(`${profile.id}|${sa.id}`)}
+                onSelect={(e) => {
+                  if (isTileModifier(e)) onToggleTile(profile.id, sa.id);
+                  else onSelectView(profile.id, sa.id);
                 }}
                 onRun={() => onRunParallel(sa.id)}
                 onStop={() => onStopParallel(sa.id)}
