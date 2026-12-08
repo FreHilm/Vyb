@@ -54,10 +54,11 @@ export function escapePathForShell(p: string): string {
 //   wrapping (when the app enabled it) and newline normalisation. Sending
 //   raw text instead makes multi-line pastes submit line by line in agent
 //   CLIs.
-// - Image-only clipboard: there's no text to paste, so send a literal Ctrl+V
-//   (0x16). Agent CLIs (Claude Code, Codex) treat Ctrl+V as "attach image
-//   from clipboard" and read the image from the OS clipboard themselves —
-//   which is what a native terminal would send for that key.
+// - Image-only clipboard: there's no text to paste, so send the agent CLIs'
+//   "attach image from clipboard" key and let them read the image from the
+//   OS clipboard themselves — what a native terminal would send for that
+//   key. That's Ctrl+V (0x16) on macOS/Linux; on Windows, where terminals
+//   keep Ctrl+V for text paste, Claude Code binds it to Alt+V (ESC v).
 async function pasteFromClipboard(terminal: Terminal, sendInput: (data: string) => void) {
   let text = '';
   try { text = await navigator.clipboard.readText(); } catch { /* clipboard blocked */ }
@@ -68,7 +69,7 @@ async function pasteFromClipboard(terminal: Terminal, sendInput: (data: string) 
   try {
     const items = await navigator.clipboard.read();
     if (items.some((item) => item.types.some((t) => t.startsWith('image/')))) {
-      sendInput('\x16');
+      sendInput(window.api.platform === 'win32' ? '\x1bv' : '\x16');
     }
   } catch { /* clipboard blocked or no readable formats */ }
 }
