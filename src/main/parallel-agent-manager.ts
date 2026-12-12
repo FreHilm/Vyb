@@ -8,6 +8,7 @@ import { Profile, ParallelAgent, ParallelAgentPhase, resolveAgent, AgentConfig, 
 import { PtyManager } from './pty-manager';
 import { StatusDetector } from './status-detector';
 import { applyAgentArgsGuards } from './agent-args-guard';
+import { readAgentTitle, findCodexSessionIdForCwd, supportsAgentRename } from './agent-sessions';
 
 function run(cmd: string, args: string[], cwd: string, timeoutMs = 30000): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -46,11 +47,19 @@ interface ParallelAgentInternal extends ParallelAgent {
   /** Relative path of the task md file within the repo (e.g. tasks/T-014.md).
    * Used to detect `status: done` set by the agent. */
   taskFileRel?: string;
-  /** In-place sessions only: the conversation id to resume after an app
-   * restart. A worktree has its own conversation history, so `--continue`
-   * finds the right one there; an in-place session shares its folder with
-   * the profile's own agent, so `--continue` could pick the wrong one. */
+  // ── Session name sync (kind === 'session' only) ──
+  /** Resolved agent command ('claude', 'codex', …) the session runs. */
+  agentCommand?: string;
+  /** The agent's own session id (Claude transcript / Codex thread). Known
+   * up front for resumed + new Claude sessions; discovered lazily for new
+   * Codex sessions. */
   agentSessionId?: string;
+  /** Last name known to match the agent's own session name — the baseline
+   * that tells a `/rename` done inside the agent apart from our own echo. */
+  syncedTitle?: string;
+  /** A Vyb-side rename not yet delivered to the agent (sent as `/rename`
+   * once the agent is idle). */
+  pendingAgentRename?: string;
 }
 
 /** True when `dir` is inside a git work tree. */
@@ -62,6 +71,11 @@ async function isGitWorkTree(dir: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Delay between typing `/rename <name>` and pressing Enter — agent TUIs
+ * group fast-arriving bytes into a paste, so a trailing \r in the same
+ * chunk would be inserted as a newline instead of submitting. */
+const RENAME_SUBMIT_DELAY_MS = 800;
 
 export class ParallelAgentManager {
   private agents: Map<string, ParallelAgentInternal> = new Map();
@@ -93,8 +107,12 @@ export class ParallelAgentManager {
     try {
       const sessions = [...this.agents.values()]
         .filter((a) => a.kind === 'session' && a.phase !== 'failed')
-        .map(({ id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt, inPlace, agentSessionId }) => ({
-          id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt, inPlace, agentSessionId,
+        .map(({
+          id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt,
+          agentCommand, agentSessionId, syncedTitle, pendingAgentRename, inPlace,
+        }) => ({
+          id, profileId, taskId, taskTitle, branch, worktreePath, parentRepoPath, createdAt,
+          agentCommand, agentSessionId, syncedTitle, pendingAgentRename, inPlace,
         }));
       fs.writeFileSync(this.sessionsFile(), JSON.stringify(sessions, null, 2));
     } catch {
@@ -134,8 +152,12 @@ export class ParallelAgentManager {
         phase: 'stopped',
         createdAt: r.createdAt ?? Date.now(),
         kind: 'session',
+        agentCommand: r.agentCommand,
+        // Pre-sync records: a resumed session's taskId is the agent's id.
+        agentSessionId: r.agentSessionId ?? (r.taskId && r.taskId !== 'new' ? r.taskId : undefined),
+        syncedTitle: r.syncedTitle ?? r.taskTitle,
+        pendingAgentRename: r.pendingAgentRename,
         inPlace: r.inPlace === true,
-        agentSessionId: r.agentSessionId,
       });
     }
     if (dropped) this.persistSessions();
@@ -177,14 +199,12 @@ export class ParallelAgentManager {
       opencode: ['--continue'],
       gemini: [],
     };
-    // In-place sessions share their folder with the profile's own agent, so
-    // "most recent conversation here" may be the wrong one: resume by id
-    // when we have it (pinned at spawn, or the session the user picked).
-    const resumeId = agent.inPlace
-      ? agent.agentSessionId ?? (agent.taskId !== 'new' ? agent.taskId : null)
-      : null;
-    const args = resumeId
-      ? buildSessionArgs(resolved.command, resolved.args, resumeId)
+    agent.agentCommand = resolved.command;
+    // Resume the exact conversation when we know its id (keeps the name
+    // sync pointed at the right session, and an in-place session — which
+    // shares its folder with the profile's own agent — off the wrong one); else "most recent in this cwd".
+    const args = agent.agentSessionId && (agent.inPlace || resolved.command === 'claude' || resolved.command === 'codex')
+      ? buildSessionArgs(resolved.command, resolved.args, agent.agentSessionId)
       : continueArgs[resolved.command] ?? [];
     const ptyId = `parallel:${id}`;
     const ptyProfile: Profile = {
@@ -199,6 +219,64 @@ export class ParallelAgentManager {
     agent.phase = 'running';
     this.cb.onChange(agent);
     return agent;
+  }
+
+  // ── Session name sync ───────────────────────────────────────────
+  // Vyb → agent: rename() queues `/rename <name>`, delivered when the agent
+  // is idle (flushRename). Agent → Vyb: on each transition to 'ready' we
+  // read the agent's own session name and adopt it if it changed.
+
+  /** Rename a session in Vyb and queue the rename for the agent. */
+  rename(id: string, rawName: string): ParallelAgent | { error: string } {
+    const agent = this.agents.get(id);
+    if (!agent || agent.kind !== 'session') return { error: 'session not found' };
+    const name = rawName.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 200);
+    if (!name || name === agent.taskTitle) return agent;
+    agent.taskTitle = name;
+    if (agent.agentCommand && supportsAgentRename(agent.agentCommand)) {
+      agent.pendingAgentRename = name;
+    }
+    this.cb.onChange(agent);
+    this.persistSessions();
+    this.flushRename(agent);
+    return agent;
+  }
+
+  /** Status hook for `parallel:<id>` PTYs (wired from the status detector). */
+  onStatus(ptyId: string, status: string): void {
+    if (status !== 'ready' || !ptyId.startsWith('parallel:')) return;
+    const agent = this.agents.get(ptyId.slice('parallel:'.length));
+    if (!agent || agent.kind !== 'session' || agent.phase !== 'running') return;
+    if (!agent.agentSessionId && agent.agentCommand === 'codex') {
+      const found = findCodexSessionIdForCwd(agent.worktreePath);
+      if (found) { agent.agentSessionId = found; this.persistSessions(); }
+    }
+    if (agent.pendingAgentRename) { this.flushRename(agent); return; }
+    this.pullAgentTitle(agent);
+  }
+
+  private flushRename(agent: ParallelAgentInternal): void {
+    const name = agent.pendingAgentRename;
+    if (!name || agent.phase !== 'running') return;
+    const ptyId = `parallel:${agent.id}`;
+    if (this.statusDetector.getStatus(ptyId) !== 'ready') return; // retried on next 'ready'
+    agent.pendingAgentRename = undefined;
+    agent.syncedTitle = name;
+    this.persistSessions();
+    this.ptyManager.write(ptyId, `/rename ${name}`);
+    setTimeout(() => this.ptyManager.write(ptyId, '\r'), RENAME_SUBMIT_DELAY_MS);
+  }
+
+  private pullAgentTitle(agent: ParallelAgentInternal): void {
+    if (!agent.agentCommand || !agent.agentSessionId) return;
+    const title = readAgentTitle(agent.agentCommand, agent.agentSessionId).trim();
+    if (!title || title === agent.syncedTitle) return;
+    agent.syncedTitle = title;
+    if (title !== agent.taskTitle) {
+      agent.taskTitle = title;
+      this.cb.onChange(agent);
+    }
+    this.persistSessions();
   }
 
   list(profileId?: string): ParallelAgent[] {
@@ -324,13 +402,6 @@ export class ParallelAgentManager {
       worktreePath = path.join(profileDir, `session-${id}`);
     }
 
-    // Claude can be told the new conversation's id up front, so an in-place
-    // session can later be resumed by id rather than by "most recent".
-    let pinnedSessionId: string | undefined;
-    if (inPlace && !opts.sessionId && resolved.command === 'claude') {
-      pinnedSessionId = crypto.randomUUID();
-    }
-
     const agent: ParallelAgentInternal = {
       id,
       profileId: profile.id,
@@ -342,8 +413,13 @@ export class ParallelAgentManager {
       phase: 'starting',
       createdAt: Date.now(),
       kind: 'session',
+      agentCommand: resolved.command,
+      // New Claude sessions get a Vyb-chosen id (--session-id below) so the
+      // name sync can find the transcript; new Codex ids are discovered.
+      agentSessionId: opts.sessionId
+        ?? (resolved.command === 'claude' ? crypto.randomUUID() : undefined),
+      syncedTitle: opts.label,
       inPlace,
-      agentSessionId: pinnedSessionId,
     };
     this.agents.set(id, agent);
     this.cb.onChange(agent);
@@ -369,9 +445,10 @@ export class ParallelAgentManager {
     // prompts are the right default — and those flags are global anyway:
     // `codex resume <id> --full-auto` is rejected ("unexpected argument"),
     // which broke codex resume. Just the resume/new args.
-    const sessionArgs = pinnedSessionId
-      ? ['--session-id', pinnedSessionId]
-      : buildSessionArgs(resolved.command, resolved.args, opts.sessionId);
+    const sessionArgs = buildSessionArgs(resolved.command, resolved.args, opts.sessionId);
+    if (!opts.sessionId && resolved.command === 'claude' && agent.agentSessionId) {
+      sessionArgs.push('--session-id', agent.agentSessionId);
+    }
     const ptyProfile: Profile = {
       ...profile,
       id: ptyId,

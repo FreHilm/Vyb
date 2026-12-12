@@ -595,6 +595,8 @@ export const IPC_CHANNELS = {
   /** Respawn the agent of a 'stopped' session (restored after an app
    * restart) inside its surviving worktree. */
   PARALLEL_AGENT_RESUME_SESSION: 'parallelAgent:resumeSession',
+  /** Rename a session (Vyb title + `/rename` sent to the agent when idle). */
+  PARALLEL_AGENT_RENAME_SESSION: 'parallelAgent:renameSession',
   /** Remote-agent chat transport (v1: Hermes over Telegram). Names are
    * transport-agnostic so a direct-API transport can share them later. */
   REMOTE_CHAT_STATE: 'remoteChat:state',                 // invoke → current connection/login state

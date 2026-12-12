@@ -99,6 +99,17 @@ function ParallelAgentRow({
   onRun: () => void;
   onStop: () => void;
 }) {
+  // Inline rename (sessions only): double-click the title → input; Enter
+  // commits (main also sends `/rename` to the agent), Esc / blur cancels.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const commitRename = () => {
+    setEditing(false);
+    const name = draft.trim();
+    if (name && name !== agent.taskTitle) {
+      void window.api.renameParallelSession(agent.id, name).catch((): void => undefined);
+    }
+  };
   // Prefer the live PTY status (working / needs-input / ready) over the
   // coarse phase, except when there's a pushing/failed/completed phase.
   const phase = agent.phase;
@@ -122,11 +133,37 @@ function ParallelAgentRow({
     >
       <span className="parallel-agent-dot" style={{ backgroundColor: dotColor }} />
       <div className="parallel-agent-text">
-        <span className="parallel-agent-task">
-          {/* Sessions have no task id (taskId holds the resumed session's
-              UUID or 'new') — show just the title. */}
-          {agent.kind === 'session' ? agent.taskTitle : `${agent.taskId} · ${agent.taskTitle}`}
-        </span>
+        {editing ? (
+          <input
+            className="parallel-agent-rename"
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') commitRename();
+              else if (e.key === 'Escape') setEditing(false);
+            }}
+            onBlur={() => setEditing(false)}
+          />
+        ) : (
+          <span
+            className="parallel-agent-task"
+            onDoubleClick={agent.kind === 'session' ? (e) => {
+              e.stopPropagation();
+              setDraft(agent.taskTitle);
+              setEditing(true);
+            } : undefined}
+            title={agent.kind === 'session' ? 'Double-click to rename' : undefined}
+          >
+            {/* Sessions have no task id (taskId holds the resumed session's
+                UUID or 'new') — show just the title. */}
+            {agent.kind === 'session' ? agent.taskTitle : `${agent.taskId} · ${agent.taskTitle}`}
+          </span>
+        )}
         <span className="parallel-agent-meta">
           {label}
           {agent.prUrl && ' · PR opened'}

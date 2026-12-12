@@ -458,6 +458,8 @@ export function setupIpcHandlers(window: BrowserWindow): void {
     if (status !== 'ready') {
       clearPendingCompletion(profileId);
     }
+    // Session name sync (deliver queued /rename, adopt agent-side renames).
+    parallelManager?.onStatus(profileId, status);
 
     // Working→ready with new content is a CANDIDATE for completion. Send the
     // status update immediately (badge color stays accurate) but suppress the
@@ -4723,6 +4725,10 @@ export function setupIpcHandlers(window: BrowserWindow): void {
     if (!profile) return { error: 'the profile this session belongs to no longer exists' };
     const settings = loadSettings();
     return parallelManager.resumeSession(profile, settings.agents || DEFAULT_AGENTS, id);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.PARALLEL_AGENT_RENAME_SESSION, (_, id: string, name: string) => {
+    return parallelManager.rename(id, String(name ?? ''));
   });
 
   ipcMain.handle(IPC_CHANNELS.PARALLEL_AGENT_DESTROY, async (_, id: string, discardWork?: boolean) => {

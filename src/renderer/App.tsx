@@ -299,6 +299,7 @@ declare global {
         opts: { sessionId: string | null; label: string },
       ) => Promise<ParallelAgent | { error: string }>;
       resumeParallelSession: (id: string) => Promise<ParallelAgent | { error: string }>;
+      renameParallelSession: (id: string, name: string) => Promise<ParallelAgent | { error: string }>;
       destroyParallelAgent: (id: string, discardWork?: boolean) => Promise<void>;
       listParallelAgents: (profileId?: string) => Promise<ParallelAgent[]>;
       finishParallelAgent: (id: string) => Promise<void>;

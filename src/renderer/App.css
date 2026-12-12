@@ -5758,6 +5758,19 @@ select option {
   text-overflow: ellipsis;
 }
 
+.parallel-agent-rename {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--c-text);
+  background: var(--c-surface0);
+  border: 1px solid var(--c-overlay0);
+  border-radius: 3px;
+  padding: 0 4px;
+  min-width: 0;
+  width: 100%;
+  outline: none;
+}
+
 .parallel-agent-meta {
   font-size: 10px;
   color: var(--c-overlay0);
