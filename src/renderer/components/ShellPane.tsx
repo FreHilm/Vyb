@@ -7,6 +7,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import '@xterm/xterm/css/xterm.css';
 import { AppSettings } from '../../shared/types';
 import { getShellTerminalTheme } from '../theme';
+import { loadImageAddon, terminalFontOptions, terminalStyleKey } from '../lib/terminal-style';
 import { terminalLinkHandler } from '../lib/open-link';
 import { ResizeHandle } from './ResizeHandle';
 import { setupTerminalDrop, debouncedPtyResize, makeTerminalKeyHandler, settledFit, cancelSettledFit } from './TerminalPane';
@@ -205,7 +206,7 @@ export function ShellPane({
         // OSC 8 hyperlinks: same routing as the agent terminal.
         linkHandler: terminalLinkHandler,
         fontSize: settings.shellFontSize,
-        fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+        ...terminalFontOptions(settings),
         fontWeight: settings.shellFontWeight as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900,
         fontWeightBold: settings.shellFontWeightBold as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900,
         theme,
@@ -216,6 +217,7 @@ export function ShellPane({
 
       const fitAddon = new FitAddon();
       terminal.loadAddon(fitAddon);
+      loadImageAddon(terminal);
 
       // URL click handler — same routing as the agent terminal. When the
       // Web tab feature is enabled, the click dispatches a window event
@@ -423,17 +425,23 @@ export function ShellPane({
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [hidden, shells, createShell, handleClose]);
 
+  const styleKey = terminalStyleKey(settings);
+
   // Apply settings to existing terminals
   useEffect(() => {
     const theme = getShellTerminalTheme(settings.baseHue, settings.darkness, settings.textLightness);
+    const fontOpts = terminalFontOptions(settings);
     terminalsRef.current.forEach((entry) => {
       entry.terminal.options.fontSize = settings.shellFontSize;
+      entry.terminal.options.fontFamily = fontOpts.fontFamily;
+      entry.terminal.options.lineHeight = fontOpts.lineHeight;
+      entry.terminal.options.letterSpacing = fontOpts.letterSpacing;
       entry.terminal.options.fontWeight = settings.shellFontWeight as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
       entry.terminal.options.fontWeightBold = settings.shellFontWeightBold as 'normal' | 'bold' | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
       entry.terminal.options.theme = theme;
       if (!hidden) entry.fitAddon.fit();
     });
-  }, [settings.baseHue, settings.darkness, settings.shellFontSize, settings.shellFontWeight, settings.shellFontWeightBold, hidden]);
+  }, [settings.baseHue, settings.darkness, settings.shellFontSize, settings.shellFontWeight, settings.shellFontWeightBold, styleKey, hidden]);
 
   // Raw (cursor-following) cumulative position of the divider being
   // dragged, so the magnetic snap is escapable — see App's divider-snap

@@ -5,6 +5,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import { AppSettings } from '../../shared/types';
 import { getTerminalTheme } from '../theme';
+import { loadImageAddon, terminalFontOptions, terminalStyleKey } from '../lib/terminal-style';
 import { setupTerminalDrop, debouncedPtyResize, makeTerminalKeyHandler } from './TerminalPane';
 import { Spinner } from './Spinner';
 
@@ -111,6 +112,7 @@ function KanbanTui({ ptyId, settings, hidden }: { ptyId: string; settings: AppSe
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<{ terminal: Terminal; fitAddon: FitAddon; webglAddon?: WebglAddon } | null>(null);
 
+  const styleKey = terminalStyleKey(settings);
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -119,13 +121,14 @@ function KanbanTui({ ptyId, settings, hidden }: { ptyId: string; settings: AppSe
     const terminal = new Terminal({
       cursorBlink: true,
       fontSize: settings.shellFontSize,
-      fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+      ...terminalFontOptions(settings),
       theme,
       allowProposedApi: true,
       macOptionIsMeta: false,
     });
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
+    loadImageAddon(terminal);
 
     const termEl = document.createElement('div');
     termEl.className = 'kanban-tui-instance';
@@ -188,7 +191,7 @@ function KanbanTui({ ptyId, settings, hidden }: { ptyId: string; settings: AppSe
       terminal.dispose();
       termRef.current = null;
     };
-  }, [ptyId, settings.baseHue, settings.darkness, settings.shellFontSize, settings.gpuAcceleration]);
+  }, [ptyId, settings.baseHue, settings.darkness, settings.shellFontSize, settings.gpuAcceleration, styleKey]);
 
   // When the pane comes back into view, refit so xterm matches the new
   // container size AND force the PTY to redraw. We bypass
