@@ -1362,11 +1362,59 @@ export function App() {
     }
   }, [activeProfileId]);
 
+  // Size each terminal kind had before the user started zooming, so
+  // "reset" returns there rather than to the built-in default. Cleared
+  // whenever Settings are saved.
+  const zoomBaseRef = useRef<{ agentFontSize?: number; shellFontSize?: number }>({});
+
   const handleSaveSettings = async (newSettings: AppSettings) => {
+    zoomBaseRef.current = {};
     await window.api.saveSettings(newSettings);
     setSettings(newSettings);
     setSettingsOpen(false);
   };
+
+  // Terminal font zoom: Cmd+= / Cmd+- / Cmd+0 on macOS, Ctrl+Shift+= /
+  // Ctrl+Shift+- / Ctrl+Shift+Backspace elsewhere (plain Ctrl+-/= are
+  // readline / TUI keys there). Applies to the focused terminal's kind —
+  // agent (incl. parallel) or shell (incl. Kanban TUI) — and persists like
+  // any other settings change. Capture phase so xterm doesn't swallow the
+  // key first. Matched on e.code so keyboard layouts don't matter.
+  useEffect(() => {
+    const isMac = window.api.platform === 'darwin';
+    const onKeyDown = (e: KeyboardEvent) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el?.closest('.xterm')) return;
+      const mod = isMac
+        ? e.metaKey && !e.ctrlKey && !e.altKey
+        : e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey;
+      if (!mod) return;
+      let delta: number | 'reset' | null = null;
+      if (e.code === 'Equal' || e.code === 'NumpadAdd') delta = 1;
+      else if (e.code === 'Minus' || e.code === 'NumpadSubtract') delta = -1;
+      else if (isMac ? e.code === 'Digit0' : e.code === 'Backspace') delta = 'reset';
+      if (delta === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const isShell = !!el.closest('.shell-instance, .kanban-tui-instance');
+      const key = isShell ? 'shellFontSize' : 'agentFontSize';
+      const base = zoomBaseRef.current[key];
+      let next: number;
+      if (delta === 'reset') {
+        next = base ?? settings[key];
+        delete zoomBaseRef.current[key];
+      } else {
+        if (base === undefined) zoomBaseRef.current[key] = settings[key];
+        next = Math.max(10, Math.min(24, settings[key] + delta));
+      }
+      if (next === settings[key]) return;
+      const updated = { ...settings, [key]: next };
+      setSettings(updated);
+      window.api.saveSettings(updated).catch((): void => undefined);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [settings]);
 
   // Workspace handlers. Mutations write through settings since workspaces
   // live there (one small array; not worth a separate file). Each one
