@@ -76,7 +76,9 @@ export class StatusDetector {
     }) => {
       if (msg.type !== 'statusChange') return;
       if (this.augmented.has(msg.profileId)) {
-        if (msg.status === 'ready') {
+        // previousStatus 'offline' is the worker's registration
+        // announcement, not an idle guess, so it must not be held.
+        if (msg.status === 'ready' && msg.previousStatus !== 'offline') {
           // Quarantine — see heldWorkerReady. Re-arm on repeat sightings.
           this.clearHeldReady(msg.profileId);
           const timer = setTimeout(() => {
@@ -117,6 +119,10 @@ export class StatusDetector {
     this.augmented.delete(profileId);
     if (opts?.hookMode === 'full') {
       this.external.add(profileId);
+      // The worker announces 'ready' for the profiles it owns. These never
+      // reach it, and no hook fires until the first prompt, so without this
+      // the renderer shows the agent as offline until the user types.
+      this.onStatusChange(profileId, 'ready', 'offline', '', false, 'hook');
       return; // no worker registration — hooks own this profile's status
     }
     if (opts?.hookMode === 'augment') this.augmented.add(profileId);
