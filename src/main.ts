@@ -542,6 +542,9 @@ app.on('activate', () => {
 // those exit callbacks drain while JS is still alive, then quit for
 // real. `quitHandled` guards against re-entrancy on the second quit.
 let quitHandled = false;
+// Set once cleanup has finished. Shells get a moment to exit, and a second
+// quit in that window (Cmd+Q twice) must not tear down JS while PTYs live.
+let quitReady = false;
 // Set once the renderer has confirmed it's OK to quit (no unsaved files, or
 // the user chose Save all / Discard). Until then, a quit is intercepted and
 // the renderer is asked to run its unsaved-files check + dialog.
@@ -550,11 +553,15 @@ let quitDecisionPending = false;
 
 function proceedWithQuit(): void {
   quitHandled = true;
-  cleanupIpcHandlers();
   // 200 ms is comfortably longer than the kill→exit-callback latency
   // (a killed child's kevent wakes within a few ms) while staying
   // imperceptible to the user closing the app.
-  setTimeout(() => app.quit(), 200);
+  cleanupIpcHandlers()
+    .catch((err) => console.error('Cleanup before quit failed:', err))
+    .finally(() => setTimeout(() => {
+      quitReady = true;
+      app.quit();
+    }, 200));
 }
 
 // Ask the renderer to run its unsaved-files check. Returns true if it took
@@ -586,8 +593,9 @@ ipcMain.on(IPC_CHANNELS.APP_QUIT_DECISION, (_e, proceed: boolean) => {
 });
 
 app.on('before-quit', (event) => {
-  if (quitHandled) return;
+  if (quitReady) return;
   event.preventDefault();
+  if (quitHandled) return;
   if (!unsavedConfirmed) {
     if (!requestUnsavedCheck()) {
       unsavedConfirmed = true;

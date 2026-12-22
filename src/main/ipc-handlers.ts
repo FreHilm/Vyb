@@ -7,6 +7,8 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitRepoInfo, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskPayload, ParallelAgent, resolveAgent, DEFAULT_AGENTS, DEFAULT_SETTINGS } from '../shared/types';
 import { PtyManager } from './pty-manager';
+import { prepareShellHistory } from './shell-history';
+import { getResolvedShellEnv } from './shell-env';
 import { StatusDetector } from './status-detector';
 import { loadProfiles, saveProfiles, loadSettings, saveSettings, loadLayout, saveLayout, loadProfileMemory, saveProfileMemory, loadScrollback, saveScrollback } from './config-loader';
 import * as ordnaHookServer from './ordna-hook-server';
@@ -57,6 +59,17 @@ let isQuitting = false;
 const scrollbackBuffers: Map<string, string> = new Map();
 const shellHadInput: Set<string> = new Set(); // tracks shells where user typed commands
 const MAX_BUFFER = 512 * 1024;
+
+// Terminal ids are slots that get reused, so when a shell ends its text is
+// saved and its state dropped. Otherwise the next shell in the slot would
+// inherit the old buffer and could start out flow-control paused.
+function retireShell(terminalId: string): void {
+  const text = scrollbackBuffers.get(terminalId);
+  if (text !== undefined && shellHadInput.has(terminalId)) saveScrollback(terminalId, text);
+  scrollbackBuffers.delete(terminalId);
+  shellHadInput.delete(terminalId);
+  flowStates.delete(terminalId);
+}
 let activeProfileId: string | null = null;
 let activeParallelAgentId: string | null = null;
 
@@ -585,6 +598,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
       clearCoalesced(profileId);
 
       if (profileId.startsWith('shell:')) {
+        retireShell(profileId);
         safeSend(IPC_CHANNELS.SHELL_TERMINAL_EXITED, { terminalId: profileId });
       } else if (profileId.startsWith('ordna:')) {
         const instanceKey = profileId.slice('ordna:'.length);
@@ -1047,6 +1061,15 @@ export function setupIpcHandlers(window: BrowserWindow): void {
         os.platform() === 'win32'
           ? 'powershell.exe'
           : process.env.SHELL || '/bin/bash';
+      retireShell(terminalId);
+      const history = loadSettings().shellHistory === 'separate'
+        ? prepareShellHistory(
+          app.getPath('userData'),
+          terminalId,
+          defaultShell,
+          (getResolvedShellEnv() ?? process.env).ZDOTDIR,
+        )
+        : null;
       const shellProfile: Profile = {
         id: terminalId,
         name: 'Shell',
@@ -1056,7 +1079,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
         args: [],
       };
       // Reuse ptyManager but skip status detection
-      ptyManager.create(terminalId, shellProfile);
+      ptyManager.create(terminalId, shellProfile, undefined, undefined, history?.env, history?.args);
     },
   );
 
@@ -5063,7 +5086,8 @@ async function initOrdnaHookServer(): Promise<void> {
 }
 
 let cleanupDone = false;
-export function cleanupIpcHandlers(): void {
+/** Resolves once every PTY has been told to exit and shells are gone. */
+export async function cleanupIpcHandlers(): Promise<void> {
   // Idempotent — before-quit can fire more than once and via more
   // than one path; killing PTYs / saving scrollback twice is wasteful
   // and could double-write files.
@@ -5084,6 +5108,6 @@ export function cleanupIpcHandlers(): void {
   }
   ordnaHookServer.stop().catch((): void => undefined);
   if (ptyManager) {
-    ptyManager.destroyAll();
+    await ptyManager.destroyAll();
   }
 }

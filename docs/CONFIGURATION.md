@@ -100,6 +100,7 @@ Feature toggles and editor/behaviour preferences.
 | Kanban | Show the Kanban (Ordna) tab | On |
 | Web | Show the in-app browser tab | On |
 | Open links in built-in browser | Terminal links open in the Web tab; off = system browser | On |
+| Separate history per terminal | Each bottom terminal keeps its own up-arrow history, starting from a copy of your shell history (zsh and bash); off = your normal shell history | Off |
 | Split view by default | Open profiles in split view (agent left, editor right) the first time they're used; a profile's own split toggle is remembered and wins | Off |
 | Agent notifications | Notify when an agent finishes or needs input | On |
 | Use Monaco editor | Use Monaco (vs. CodeMirror) as the file editor | On |
@@ -174,5 +175,6 @@ Inside you'll find:
 - `settings.json` — appearance, fonts, keys, workspaces, pane sizes, and more
 - `layout.json` — sidebar folder structure and ordering
 - `icons/` — generated profile icons
+- `shell-history/` — per-terminal command history, if enabled (not included in backups)
 
 > Running a development build (`npm start`) uses a separate `Vyb (Dev)` directory, seeded once from your real data, so dev and the installed app never share — or corrupt — each other's state.

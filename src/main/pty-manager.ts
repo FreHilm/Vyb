@@ -213,6 +213,9 @@ export function loginShellPath(envShell?: string): string {
   return '/bin/sh'; // unreachable in practice — /bin/sh ships everywhere
 }
 
+/** How long shells get to save their history and exit when Vyb quits. */
+const SHELL_EXIT_GRACE_MS = 1000;
+
 interface PtyInstance {
   process: pty.IPty;
   profile: Profile;
@@ -250,6 +253,9 @@ export class PtyManager {
     cols = 80,
     rows = 24,
     extraEnv?: Record<string, string>,
+    /** Appended verbatim. `profile.args` is split on whitespace, which
+     * breaks paths containing spaces (macOS "Application Support"). */
+    extraArgs: string[] = [],
   ): void {
     if (this.ptys.has(profileId)) {
       this.destroy(profileId);
@@ -336,6 +342,7 @@ export class PtyManager {
       spawnCmd = loginShellPath(baseEnv.SHELL);
       spawnArgs = spawnCmd === '/bin/sh' ? [] : ['-l'];
     }
+    spawnArgs = [...spawnArgs, ...extraArgs];
 
     let cwd = profile.workingDirectory || os.homedir();
     if (cwd.startsWith('~')) {
@@ -429,6 +436,9 @@ export class PtyManager {
     });
 
     const exitDisp = ptyProcess.onExit(({ exitCode }) => {
+      // Ids are reused (terminal slots), so a dead entry left here would
+      // make the next create() signal a pid that may belong to someone else.
+      if (this.ptys.get(profileId)?.process === ptyProcess) this.ptys.delete(profileId);
       // Don't run the normal exit path during app shutdown — the
       // window is being torn down and the IPC would target a dead
       // renderer.
@@ -536,14 +546,34 @@ export class PtyManager {
     }
   }
 
-  destroyAll(): void {
+  /** Kill everything on quit. Interactive shells get SIGHUP and up to
+   * SHELL_EXIT_GRACE_MS to exit, since a SIGKILLed shell never writes its
+   * command history. Agents are SIGKILLed right away: some survive SIGHUP
+   * and hold the pty open, stalling the quit (see before-quit in main.ts). */
+  async destroyAll(): Promise<void> {
     // Flag shutdown so the (node-pty internal) async exit callbacks
     // that fire after kill() don't run the normal exit path.
     this.disposing = true;
-    for (const [id] of this.ptys) {
-      // force = true → SIGKILL the group so nothing survives to hold the
-      // event loop open and stall the quit (see before-quit in main.ts).
-      this.destroy(id, true);
+    const shells: number[] = [];
+    for (const [id, instance] of [...this.ptys]) {
+      const pid = instance.process.pid;
+      const graceful = os.platform() !== 'win32' && pid > 1
+        && (instance.isShell || id.startsWith('shell:'));
+      if (graceful) shells.push(pid);
+      this.destroy(id, !graceful);
+    }
+
+    const alive = (pid: number): boolean => {
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    };
+    const deadline = Date.now() + SHELL_EXIT_GRACE_MS;
+    let remaining = shells.filter(alive);
+    while (remaining.length > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      remaining = remaining.filter(alive);
+    }
+    for (const pid of remaining) {
+      try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
     }
   }
 }

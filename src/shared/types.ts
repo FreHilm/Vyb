@@ -200,6 +200,10 @@ export interface AppSettings {
    * feature itself is disabled, links always open in the system
    * browser regardless of this setting. */
   openLinksIn: 'vyb' | 'system';
+  /** Up-arrow history in the bottom shell terminals: whatever the shell
+   * does by default (one shared history), or a separate history file per
+   * terminal. zsh and bash only; other shells always use their default. */
+  shellHistory: 'default' | 'separate';
   /** Strip trailing spaces/tabs from every line on save. Default off
    * (same rationale as formatOnSave). */
   trimWhitespaceOnSave: boolean;
@@ -408,6 +412,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showAuthorAvatars: true,
   formatOnSave: false,
   openLinksIn: 'vyb',
+  shellHistory: 'default',
   trimWhitespaceOnSave: false,
   finalNewlineOnSave: false,
   editorStickyScroll: true,

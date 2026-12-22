@@ -42,7 +42,15 @@ interface ShellInfo {
   ptyCreated: boolean;
 }
 
-let shellCounter = 0;
+// Lowest free slot for this profile. The id names the saved text and
+// history files, so it has to come out the same after a restart no matter
+// which other profiles opened terminals first.
+function nextShellId(profileId: string, shells: ShellInfo[]): string {
+  const used = new Set(shells.map((s) => s.id));
+  let n = 0;
+  while (used.has(`shell:${profileId}:${n}`)) n++;
+  return `shell:${profileId}:${n}`;
+}
 
 export function ShellPane({
   profileId,
@@ -330,9 +338,8 @@ export function ShellPane({
 
   const createShell = useCallback(() => {
     if (hidden) return;
-    const id = `shell:${profileId}:${shellCounter++}`;
     setShells((prev) => {
-      const next = [...prev, { id, ptyCreated: false }];
+      const next = [...prev, { id: nextShellId(profileId, prev), ptyCreated: false }];
       const each = 100 / next.length;
       setWidths(next.map(() => each));
       return next;
