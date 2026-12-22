@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState } from './shared/types';
+import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitRepoInfo, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState } from './shared/types';
 
 contextBridge.exposeInMainWorld('api', {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
@@ -186,6 +186,8 @@ contextBridge.exposeInMainWorld('api', {
 
   getGitStatus: (cwd: string): Promise<GitStatus> =>
     ipcRenderer.invoke(IPC_CHANNELS.GIT_STATUS, cwd),
+  gitListRepos: (cwd: string): Promise<GitRepoInfo[]> =>
+    ipcRenderer.invoke(IPC_CHANNELS.GIT_LIST_REPOS, cwd),
   gitFetch: (cwd: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.GIT_FETCH, cwd),
   getGitChangedFiles: (cwd: string): Promise<unknown> =>

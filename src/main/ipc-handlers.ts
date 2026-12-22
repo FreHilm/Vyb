@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskPayload, ParallelAgent, resolveAgent, DEFAULT_AGENTS, DEFAULT_SETTINGS } from '../shared/types';
+import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitRepoInfo, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskPayload, ParallelAgent, resolveAgent, DEFAULT_AGENTS, DEFAULT_SETTINGS } from '../shared/types';
 import { PtyManager } from './pty-manager';
 import { StatusDetector } from './status-detector';
 import { loadProfiles, saveProfiles, loadSettings, saveSettings, loadLayout, saveLayout, loadProfileMemory, saveProfileMemory, loadScrollback, saveScrollback } from './config-loader';
@@ -1326,6 +1326,47 @@ export function setupIpcHandlers(window: BrowserWindow): void {
     const result = await promise;
     gitStatusCache.set(cwd, { result, ts: Date.now() });
     return result;
+  });
+
+  // Discover git repos at and under `cwd` (two directory levels deep).
+  // Pure fs probing for a `.git` entry — no git processes spawned — so a
+  // typical workspace dir resolves in a few ms. `.git` may be a file
+  // (worktrees, submodules), so stat rather than isDirectory. Found repos
+  // are not descended into; heavy/irrelevant dirs are skipped outright.
+  ipcMain.handle(IPC_CHANNELS.GIT_LIST_REPOS, async (_, cwd: string): Promise<GitRepoInfo[]> => {
+    const MAX_REPOS = 20;
+    const SKIP = new Set(['node_modules', 'bower_components', 'vendor', 'Pods', 'dist', 'build', 'out', 'target', 'DerivedData']);
+    const hasDotGit = async (dir: string): Promise<boolean> => {
+      try { await fs.promises.stat(path.join(dir, '.git')); return true; } catch { return false; }
+    };
+    const repos: GitRepoInfo[] = [];
+    try {
+      if (!cwd || !fs.existsSync(cwd)) return [];
+      if (await hasDotGit(cwd)) repos.push({ path: cwd, name: path.basename(cwd) });
+      let level: string[] = [cwd];
+      for (let depth = 0; depth < 2 && level.length > 0 && repos.length < MAX_REPOS; depth++) {
+        const next: string[] = [];
+        for (const dir of level) {
+          let entries: fs.Dirent[];
+          try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { continue; }
+          for (const entry of entries) {
+            // Plain directories only — symlinked dirs report isSymbolicLink,
+            // skipping them avoids cycles and double-listings.
+            if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP.has(entry.name)) continue;
+            const child = path.join(dir, entry.name);
+            if (await hasDotGit(child)) {
+              repos.push({ path: child, name: entry.name });
+              if (repos.length >= MAX_REPOS) break;
+            } else {
+              next.push(child);
+            }
+          }
+          if (repos.length >= MAX_REPOS) break;
+        }
+        level = next;
+      }
+    } catch { /* best-effort scan */ }
+    return repos;
   });
 
   async function computeGitStatus(cwd: string): Promise<GitStatus> {

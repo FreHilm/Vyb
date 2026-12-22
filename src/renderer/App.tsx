@@ -21,7 +21,7 @@ import { StatusBar } from './components/StatusBar';
 import { GitChangesPanel } from './components/GitChangesPanel';
 import { useKeyNav } from './components/KeyNav';
 import { HotkeyHints } from './components/HotkeyHints';
-import { Profile, AgentStatus, AppSettings, DEFAULT_SETTINGS, SidebarLayout, Workspace, GitStatus, GitCommit, GitBlameLine, GitRef, GitRemote, GitWorktree, GitReflogEntry, GitBisectStatus, GitLfsInfo, GitLfsLock, GitSubmodule, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, ExternalApp, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, FileSearchOptions, FileSearchResult, FileReplaceTarget, FileReplaceResult, AgentSessionList, DEFAULT_AGENTS, ACTIVE_PROFILES_WORKSPACE_ID, resolveAgent, buildSessionArgs, RemoteChatState, RemoteChatMessage, RemoteChatEvent, RemoteChatTopics, RemoteChatTopic } from '../shared/types';
+import { Profile, AgentStatus, AppSettings, DEFAULT_SETTINGS, SidebarLayout, Workspace, GitStatus, GitRepoInfo, GitCommit, GitBlameLine, GitRef, GitRemote, GitWorktree, GitReflogEntry, GitBisectStatus, GitLfsInfo, GitLfsLock, GitSubmodule, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, ExternalApp, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, FileSearchOptions, FileSearchResult, FileReplaceTarget, FileReplaceResult, AgentSessionList, DEFAULT_AGENTS, ACTIVE_PROFILES_WORKSPACE_ID, resolveAgent, buildSessionArgs, RemoteChatState, RemoteChatMessage, RemoteChatEvent, RemoteChatTopics, RemoteChatTopic } from '../shared/types';
 import { applyTheme } from './theme';
 import './App.css';
 
@@ -125,6 +125,7 @@ declare global {
       setTerminalFocused: (focused: boolean) => void;
       platform: string;
       getGitStatus: (cwd: string) => Promise<GitStatus>;
+      gitListRepos: (cwd: string) => Promise<GitRepoInfo[]>;
       ackTerminalData: (profileId: string, bytes: number) => void;
       gitFetch: (cwd: string) => Promise<boolean>;
       gitPushForceLease: (cwd: string) => Promise<GitOpResult>;
@@ -561,6 +562,77 @@ export function App() {
   const activeViewCwdRef = useRef(activeViewCwd);
   activeViewCwdRef.current = activeViewCwd;
 
+  // Multi-repo awareness: git repos discovered at/under each view's working
+  // directory, and the user's selected repo per view. Both the status bar
+  // and the git panel render the same switcher off this state, so changing
+  // it in either place updates both — one active repo per view.
+  const [repoListByView, setRepoListByView] = useState<Record<string, GitRepoInfo[]>>({});
+  const [activeRepoByView, setActiveRepoByView] = useState<Record<string, string>>({});
+  const [profileMemoryLoaded, setProfileMemoryLoaded] = useState(false);
+  const viewRepos = (activeViewKey && repoListByView[activeViewKey]) || [];
+  // The directory the git views (status bar + git panel) operate on.
+  // Explicit valid selection wins; otherwise the working dir itself when it
+  // is a repo (or nothing is known yet); otherwise the first found repo —
+  // which also auto-selects the repo when there is exactly one.
+  const selectedRepoPath = activeViewKey ? activeRepoByView[activeViewKey] : undefined;
+  const activeRepoCwd =
+    selectedRepoPath && viewRepos.some((r) => r.path === selectedRepoPath)
+      ? selectedRepoPath
+      : viewRepos.length > 0 && !viewRepos.some((r) => r.path === activeViewCwd)
+        ? viewRepos[0].path
+        : activeViewCwd;
+
+  // Repo discovery: seed instantly from the per-view cache in profile
+  // memory, then rescan in the background and reconcile. Re-runs when the
+  // git panel opens so a repo cloned mid-session shows up without a profile
+  // switch. A stale cached path is harmless — git calls against it report
+  // "not a repo" and the rescan prunes it.
+  useEffect(() => {
+    if (!activeViewKey || !activeViewCwd) return;
+    const key = activeViewKey;
+    setRepoListByView((prev) => {
+      if (prev[key]) return prev;
+      const cached = profileMemoryRef.current[key]?.gitRepos;
+      if (!cached?.length) return prev;
+      return { ...prev, [key]: cached.map((p) => ({ path: p, name: p.split('/').pop() || p })) };
+    });
+    setActiveRepoByView((prev) => {
+      if (prev[key]) return prev;
+      const remembered = profileMemoryRef.current[key]?.activeGitRepo;
+      return remembered ? { ...prev, [key]: remembered } : prev;
+    });
+    let stale = false;
+    window.api.gitListRepos(activeViewCwd).then((repos) => {
+      if (stale) return;
+      setRepoListByView((prev) => {
+        const old = prev[key];
+        if (old && old.length === repos.length && old.every((r, i) => r.path === repos[i].path)) return prev;
+        return { ...prev, [key]: repos };
+      });
+      const memory = { ...profileMemoryRef.current };
+      const entry = memory[key] ?? { shellOpen: false, shellCount: 1 };
+      const oldPaths = entry.gitRepos ?? [];
+      const paths = repos.map((r) => r.path);
+      if (paths.length !== oldPaths.length || paths.some((p, i) => p !== oldPaths[i])) {
+        memory[key] = { ...entry, gitRepos: paths };
+        profileMemoryRef.current = memory;
+        window.api.saveProfileMemory(memory);
+      }
+    }).catch((): void => undefined);
+    return () => { stale = true; };
+  }, [activeViewKey, activeViewCwd, changesVisible, profileMemoryLoaded]);
+
+  const handleSelectRepo = useCallback((repoPath: string) => {
+    if (!activeViewKey) return;
+    const key = activeViewKey;
+    setActiveRepoByView((prev) => ({ ...prev, [key]: repoPath }));
+    const memory = { ...profileMemoryRef.current };
+    const entry = memory[key] ?? { shellOpen: false, shellCount: 1 };
+    memory[key] = { ...entry, activeGitRepo: repoPath };
+    profileMemoryRef.current = memory;
+    window.api.saveProfileMemory(memory);
+  }, [activeViewKey]);
+
   // Derived: visible state for the currently-active view
   const filesVisible = activeViewKey ? filesViews.has(activeViewKey) : false;
   const kanbanVisible = activeViewKey ? kanbanViews.has(activeViewKey) : false;
@@ -777,6 +849,10 @@ export function App() {
         if (mem.shellOpen) restored.add(pid);
       }
       if (restored.size > 0) setShellOpenSet(restored);
+      // Flag the load so the repo-discovery effect re-runs and can seed
+      // from the cached repo lists (it may have already run before the
+      // memory arrived, on the initially-restored profile).
+      setProfileMemoryLoaded(true);
     });
 
     Promise.all([window.api.getProfiles(), window.api.loadSettings()]).then(async ([loadedProfiles, loadedSettings]) => {
@@ -2894,7 +2970,10 @@ export function App() {
         </div>
         {changesVisible && activeProfile && (
           <GitChangesPanel
-            workingDirectory={activeViewCwd}
+            key={activeRepoCwd}
+            workingDirectory={activeRepoCwd}
+            repos={viewRepos}
+            onSelectRepo={handleSelectRepo}
             widthPercent={changesWidth}
             onWidthChange={setChangesWidth}
             onClose={() => setChangesVisible(false)}
@@ -2929,9 +3008,11 @@ export function App() {
         )}
       </div>
       <StatusBar
-        profile={activeProfile && selectedParallel
-          ? { ...activeProfile, workingDirectory: activeViewCwd }
+        profile={activeProfile && activeRepoCwd !== activeProfile.workingDirectory
+          ? { ...activeProfile, workingDirectory: activeRepoCwd }
           : activeProfile}
+        repos={viewRepos}
+        onSelectRepo={handleSelectRepo}
         onToggleChanges={() => {
           // Toggle off only if the panel is already open on this tab;
           // otherwise open (or switch from the tree tab) and keep it open.

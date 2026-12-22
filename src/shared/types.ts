@@ -79,6 +79,18 @@ export interface Workspace {
 export interface ProfileMemory {
   shellOpen: boolean;
   shellCount: number;
+  /** Cached git repo paths discovered under the view's working directory —
+   * lets the repo switcher render instantly on launch while the background
+   * rescan runs. Keyed entries may be stale; the rescan reconciles. */
+  gitRepos?: string[];
+  /** The repo the user last selected in the switcher for this view. */
+  activeGitRepo?: string;
+}
+
+/** One git repository found under a profile's working directory. */
+export interface GitRepoInfo {
+  path: string;
+  name: string;
 }
 
 export interface ProfileMemoryMap {
@@ -528,6 +540,7 @@ export const IPC_CHANNELS = {
   LAYOUT_SAVE: 'layout:save',
   README_LOAD: 'readme:load',
   GIT_STATUS: 'git:status',
+  GIT_LIST_REPOS: 'git:listRepos',
   GIT_FETCH: 'git:fetch',
   GIT_CHANGED_FILES: 'git:changedFiles',
   GIT_FILE_DIFF: 'git:fileDiff',

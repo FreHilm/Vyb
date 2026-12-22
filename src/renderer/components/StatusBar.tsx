@@ -1,17 +1,22 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { GitStatus, Profile } from '../../shared/types';
+import { GitStatus, GitRepoInfo, Profile } from '../../shared/types';
 import { toastError, errMessage } from '../lib/toast';
+import { RepoSwitcher } from './RepoSwitcher';
 
 interface StatusBarProps {
   profile: Profile | null;
   onToggleChanges?: () => void;
   /** Click handler for the branch label — opens the git tree view. */
   onBranchClick?: () => void;
+  /** Git repos discovered under the view's working directory. The switcher
+   * only renders when there's more than one. */
+  repos?: GitRepoInfo[];
+  onSelectRepo?: (path: string) => void;
 }
 
 const POLL_INTERVAL = 10000; // 10 seconds
 
-export function StatusBar({ profile, onToggleChanges, onBranchClick }: StatusBarProps) {
+export function StatusBar({ profile, onToggleChanges, onBranchClick, repos, onSelectRepo }: StatusBarProps) {
   const [git, setGit] = useState<GitStatus | null>(null);
   const [fetching, setFetching] = useState(false);
   const [syncing, setSyncing] = useState<'push' | 'pull' | null>(null);
@@ -120,6 +125,14 @@ export function StatusBar({ profile, onToggleChanges, onBranchClick }: StatusBar
         )}
       </div>
       <div className="status-bar-right">
+        {repos && onSelectRepo && (
+          <RepoSwitcher
+            repos={repos}
+            activePath={profile.workingDirectory}
+            onSelect={onSelectRepo}
+            direction="up"
+          />
+        )}
         {git?.isGit && (
           <>
             {onBranchClick ? (

@@ -3,6 +3,8 @@ import { FileIcon } from '../file-icons';
 import { GitTree } from './GitTree';
 import { BranchTree } from './BranchTree';
 import { SplitButton, type SplitButtonItem } from './SplitButton';
+import { RepoSwitcher } from './RepoSwitcher';
+import { GitRepoInfo } from '../../shared/types';
 import { ConflictResolver } from './ConflictResolver';
 import { buildPartialPatch } from '../lib/hunk-patch';
 import { Spinner } from './Spinner';
@@ -111,6 +113,11 @@ interface GitChangesPanelProps {
    * graph. When false, GitTree falls back to a text-only author
    * column. Defaults to true at the App.tsx level. */
   showAuthorAvatars?: boolean;
+  /** Git repos discovered under the view's working directory. When more
+   * than one, a repo switcher renders in the toolbar; selection is shared
+   * with the status bar via App state. */
+  repos?: GitRepoInfo[];
+  onSelectRepo?: (path: string) => void;
 }
 
 function fileName(filePath: string): string {
@@ -802,6 +809,8 @@ export function GitChangesPanel({
   diffViewMode: diffViewModeProp = 'unified',
   onDiffViewModeChange,
   showAuthorAvatars = true,
+  repos,
+  onSelectRepo,
 }: GitChangesPanelProps) {
   const [files, setFiles] = useState<GitChangedFile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1371,6 +1380,14 @@ export function GitChangesPanel({
             : 'Up to date';
         return (
           <div className="git-panel-statusbar">
+            {repos && onSelectRepo && (
+              <RepoSwitcher
+                repos={repos}
+                activePath={workingDirectory}
+                onSelect={onSelectRepo}
+                direction="down"
+              />
+            )}
             <span className="git-panel-statusbar-branch" title={status?.branch ?? ''}>
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="4" cy="3.5" r="1.4" />
