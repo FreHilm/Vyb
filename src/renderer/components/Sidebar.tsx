@@ -766,8 +766,7 @@ export function Sidebar({
           <button
             className="add-profile-btn"
             onClick={onAddProfile}
-            disabled={activeProfilesMode}
-            title={activeProfilesMode ? 'Not available in Active profiles view' : 'Add profile'}
+            title="Add profile"
           >
             <svg
               width="14"

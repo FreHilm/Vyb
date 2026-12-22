@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Profile, AgentConfig } from '../../shared/types';
+import { Profile, AgentConfig, Workspace } from '../../shared/types';
 
 // Agent icons — must match SettingsDialog.tsx definitions
 const AGENT_ICONS: Record<string, { viewBox: string; paths: string[]; color: string; stroke?: boolean }> = {
@@ -41,15 +41,16 @@ interface ProfileEditorProps {
   onSave: (profile: Profile) => void;
   onDelete: (profileId: string) => void;
   onClose: () => void;
-  /** The active workspace's optional projects directory. When set, new
-   * profiles get `<directory>/<name>` suggested as the working directory
-   * (repo name when a git URL is given, profile name otherwise). Purely a
-   * prefill — typing, Browse and Temp all take over as usual. */
-  workspaceDirectory?: string;
+  workspaces: Workspace[];
+  /** Workspace a new profile is created in, unless `askWorkspace`. */
+  defaultWorkspaceId: string;
+  /** Make the user pick the workspace for a new profile. Set in the
+   * Active profiles view, which isn't a workspace of its own. */
+  askWorkspace?: boolean;
   /** Fire an icon generation in the background. App owns the lifecycle —
    * we just kick it off and forget. The dialog can be closed before the
    * generation finishes; App updates the saved profile in place. */
-  onStartIconGeneration?: (profileId: string, name: string) => void;
+  onStartIconGeneration?: (profileId: string, name: string, workspaceId?: string) => void;
   /** Set of profile IDs that App is currently generating icons for —
    * drives the "Generating…" indicator. */
   pendingIconGenerations?: Set<string>;
@@ -72,7 +73,9 @@ function repoNameFromUrl(url: string): string {
 export function ProfileEditor({
   profile,
   agents,
-  workspaceDirectory,
+  workspaces,
+  defaultWorkspaceId,
+  askWorkspace = false,
   onSave,
   onDelete,
   onClose,
@@ -80,7 +83,12 @@ export function ProfileEditor({
   pendingIconGenerations,
 }: ProfileEditorProps) {
   const isNew = profile === null;
+  const pickWorkspace = isNew && askWorkspace;
 
+  // With a single workspace there is nothing to choose, so it's prefilled.
+  const [workspaceId, setWorkspaceId] = useState(
+    !pickWorkspace ? defaultWorkspaceId : workspaces.length === 1 ? workspaces[0].id : '',
+  );
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('');
   const [workingDirectory, setWorkingDirectory] = useState('');
@@ -167,14 +175,16 @@ export function ProfileEditor({
   // git repo name when a URL is given, otherwise the profile name. Only
   // applied while the field is empty or still holds our last suggestion —
   // the moment the user types a path (or uses Browse / Temp) we stop.
+  // Switching to a workspace without a projects directory clears it.
   const lastAutoDirRef = useRef('');
-  const suggestWorkingDirectory = (nextName: string, nextRepoUrl: string) => {
-    if (!isNew || !workspaceDirectory) return;
+  const suggestWorkingDirectory = (nextName: string, nextRepoUrl: string, nextWorkspaceId = workspaceId) => {
+    if (!isNew) return;
+    const workspaceDirectory = workspaces.find((w) => w.id === nextWorkspaceId)?.directory;
     if (workingDirectory !== '' && workingDirectory !== lastAutoDirRef.current) return;
     const folder = (repoNameFromUrl(nextRepoUrl) || nextName.trim())
       .replace(/[\\/:]+/g, '-') // a name must stay ONE folder, not a path
       .replace(/^\.+/, '');     // no hidden folders from a leading dot
-    const next = folder
+    const next = folder && workspaceDirectory
       ? `${workspaceDirectory.replace(/[\\/]+$/, '')}/${folder}`
       : '';
     lastAutoDirRef.current = next;
@@ -209,7 +219,7 @@ export function ProfileEditor({
     // Fire and forget. App owns the lifecycle and updates the saved
     // profile's icon when generation completes, even if the user has
     // already saved and closed this dialog.
-    onStartIconGeneration?.(id, name.trim());
+    onStartIconGeneration?.(id, name.trim(), isNew ? workspaceId : undefined);
   };
 
   // Refresh the in-dialog preview when the App's background generation
@@ -253,8 +263,10 @@ export function ProfileEditor({
     return () => { cancelled = true; };
   }, [historyProfileId, iconCacheBust]);
 
+  const canSave = name.trim() !== '' && workingDirectory.trim() !== '' && (!pickWorkspace || workspaceId !== '');
+
   const handleSave = () => {
-    if (!name.trim() || !workingDirectory.trim()) return;
+    if (!canSave) return;
     if (isRemoteHermes && !botUsername.trim()) return;
 
     const agent = agents.find((a) => a.id === agentId);
@@ -297,7 +309,9 @@ export function ProfileEditor({
         };
 
     setHasSaved(true);
-    onSave(saved);
+    // Only for new profiles: App merges edits over the stored profile, which
+    // may have been moved to another workspace.
+    onSave(isNew && workspaceId ? { ...saved, workspaceId } : saved);
   };
 
   // Any form field differs from the initial snapshot? Treated as "unsaved
@@ -370,6 +384,25 @@ export function ProfileEditor({
               autoFocus
             />
           </label>
+
+          {pickWorkspace && (
+            <label className="field">
+              <span className="field-label">Workspace</span>
+              <select
+                className="field-select"
+                value={workspaceId}
+                onChange={(e) => {
+                  setWorkspaceId(e.target.value);
+                  suggestWorkingDirectory(name, gitRepoUrl, e.target.value);
+                }}
+              >
+                <option value="" disabled>Select a workspace…</option>
+                {workspaces.map((w) => (
+                  <option key={w.id} value={w.id}>{w.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <label className="field">
             <span className="field-label">Working Directory</span>
@@ -642,7 +675,7 @@ export function ProfileEditor({
             <button
               className="save-btn"
               onClick={handleSave}
-              disabled={!name.trim() || !workingDirectory.trim()}
+              disabled={!canSave}
             >
               {isNew ? 'Create' : 'Save'}
             </button>
@@ -678,12 +711,12 @@ export function ProfileEditor({
                 <button
                   className="save-btn"
                   onClick={() => {
-                    if (!name.trim() || !workingDirectory.trim()) return;
+                    if (!canSave) return;
                     setConfirmClose(false);
                     handleSave();
                     onClose();
                   }}
-                  disabled={!name.trim() || !workingDirectory.trim()}
+                  disabled={!canSave}
                 >
                   Save
                 </button>

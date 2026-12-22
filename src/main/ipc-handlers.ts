@@ -4806,7 +4806,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
 
   ipcMain.handle(
     IPC_CHANNELS.GENERATE_ICON,
-    async (_, profileId: string, projectName: string): Promise<string | null> => {
+    async (_, profileId: string, projectName: string, newProfileWorkspaceId?: string): Promise<string | null> => {
       const settings = loadSettings();
       const prompt = `Make a project icon for the project "${projectName}" that matches the following universe: ${settings.iconPromptPrefix}`;
 
@@ -4818,7 +4818,9 @@ export function setupIpcHandlers(window: BrowserWindow): void {
       const profile = profiles.find((p) => p.id === profileId);
       // Legacy profiles without a workspaceId belong to the first
       // (Default) workspace — same rule as the sidebar's filtering.
-      const wsId = profile?.workspaceId || settings.workspaces?.[0]?.id;
+      // A profile still being created isn't saved yet, so the editor
+      // passes the workspace it will belong to.
+      const wsId = profile?.workspaceId || newProfileWorkspaceId || settings.workspaces?.[0]?.id;
       const ws = settings.workspaces?.find((w) => w.id === wsId);
       if (ws?.referenceImage && fs.existsSync(ws.referenceImage)) {
         referenceImagePath = ws.referenceImage;

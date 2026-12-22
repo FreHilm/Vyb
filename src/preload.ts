@@ -517,8 +517,8 @@ contextBridge.exposeInMainWorld('api', {
   loadReadme: (workingDirectory: string): Promise<string | null> =>
     ipcRenderer.invoke(IPC_CHANNELS.README_LOAD, workingDirectory),
 
-  generateIcon: (profileId: string, projectName: string): Promise<string | null> =>
-    ipcRenderer.invoke(IPC_CHANNELS.GENERATE_ICON, profileId, projectName),
+  generateIcon: (profileId: string, projectName: string, workspaceId?: string): Promise<string | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.GENERATE_ICON, profileId, projectName, workspaceId),
 
   listIconModels: (provider: 'openai' | 'gemini', apiKey?: string): Promise<{ models: { id: string; label: string }[]; error?: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.ICON_LIST_MODELS, provider, apiKey),

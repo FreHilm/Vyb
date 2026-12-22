@@ -36,6 +36,10 @@ A profile looks like this on disk:
 
 Built-in agents (Claude, Codex, Gemini, OpenCode) ship with sensible status patterns, so for those you usually only set a name and a directory.
 
+### Creating a profile from Active profiles
+
+**+** also works in the *Active profiles* view. That view isn't a workspace of its own, so the dialog asks which workspace the new profile belongs to.
+
 ### Workspace projects directory
 
 A workspace can optionally point at a projects directory (workspace dropdown → pencil icon → *Projects directory*). When set, new profiles in that workspace get a suggested working directory inside it — named after the git repo when you paste a repo URL, otherwise after the profile name. It's only a prefill: edit it, or use **Browse** / **Temp** as usual. The folder is created automatically when the agent first starts (and a repo URL is cloned into it).
