@@ -23,7 +23,7 @@ import { loadSettings, saveSettings } from './config-loader';
 // and run a per-profile settle timer — no edits for SETTLE_MS means the
 // turn is done → 'settled' event + synthesized profile status 'ready'.
 // While a turn is in flight the profile status is 'working', so the
-// sidebar flames behave exactly like PTY agents.
+// sidebar status indicators behave exactly like PTY agents.
 
 const SETTLE_MS = 3000;
 

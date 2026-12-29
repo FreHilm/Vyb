@@ -1,0 +1,256 @@
+/* Loading animations for profile rows (see LoadingAnimation.tsx).
+ *
+ * They can run for hours, so keep them cheap:
+ *  - animate only transform and opacity, on a few small elements;
+ *  - use steps() at 40 ms per step (25 updates/s). An eased or linear
+ *    timing function redraws on every screen refresh instead;
+ *  - keep durations and delays multiples of 40 ms, so all parts of an
+ *    animation redraw together. */
+.load-anim {
+  --load-rounds: infinite;
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  color: var(--status-color);
+}
+.load-anim-row { overflow: hidden; }
+.load-anim-row::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: currentColor;
+  opacity: 0.4;
+}
+.load-anim > i { position: absolute; display: block; }
+
+/* Needs input can wait for hours: play a few rounds, then hold still. */
+.load-anim-brief { --load-rounds: 3; }
+/* !important: the `animation` shorthands below reset the play state. */
+.window-unfocused .load-anim > i { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .load-anim > i { animation: none !important; }
+}
+
+.load-scanner > i {
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 16px;
+  background: currentColor;
+  box-shadow: 0 0 8px 1px currentColor;
+  animation: load-scanner 960ms steps(24) 0ms var(--load-rounds) alternate;
+}
+@keyframes load-scanner {
+  to { transform: translateY(32px); }
+}
+
+.load-drip > i {
+  left: 0;
+  top: 4px;
+  width: 3px;
+  height: 14px;
+  background: linear-gradient(transparent, currentColor);
+  animation: load-drip-a 1280ms steps(32) 0ms var(--load-rounds);
+}
+.load-drip > i + i {
+  top: 26px;
+  animation-name: load-drip-b;
+}
+@keyframes load-drip-a {
+  from { transform: translateY(-20px); }
+  to { transform: translateY(46px); }
+}
+
+@keyframes load-drip-b {
+  from { transform: translateY(-75px); }
+  to { transform: translateY(-9px); }
+}
+
+.load-equalizer > i {
+  left: 3px;
+  width: 24px;
+  height: 4px;
+  background: linear-gradient(90deg, currentColor, transparent);
+  transform-origin: 0 50%;
+  transform: scaleX(0.5);
+}
+.load-equalizer > i:nth-child(1) {
+  top: 2px;
+  animation: load-equalizer 480ms steps(12) 0ms var(--load-rounds) alternate;
+}
+.load-equalizer > i:nth-child(2) {
+  top: 10px;
+  animation: load-equalizer 720ms steps(18) -320ms var(--load-rounds) alternate;
+}
+.load-equalizer > i:nth-child(3) {
+  top: 18px;
+  animation: load-equalizer 560ms steps(14) -160ms var(--load-rounds) alternate;
+}
+.load-equalizer > i:nth-child(4) {
+  top: 26px;
+  animation: load-equalizer 640ms steps(16) -480ms var(--load-rounds) alternate;
+}
+.load-equalizer > i:nth-child(5) {
+  top: 34px;
+  animation: load-equalizer 800ms steps(20) -240ms var(--load-rounds) alternate;
+}
+.load-equalizer > i:nth-child(6) {
+  top: 42px;
+  animation: load-equalizer 480ms steps(12) -400ms var(--load-rounds) alternate;
+}
+@keyframes load-equalizer {
+  from { transform: scaleX(0.15); }
+  to { transform: scaleX(1); }
+}
+
+.load-embers > i {
+  left: 3px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+.load-embers > i:nth-child(1) {
+  top: 40px;
+  animation: load-embers 1280ms steps(32) 0ms var(--load-rounds);
+}
+.load-embers > i:nth-child(2) {
+  top: 10px;
+  animation: load-embers 1600ms steps(40) -480ms var(--load-rounds);
+}
+.load-embers > i:nth-child(3) {
+  top: 28px;
+  animation: load-embers 1440ms steps(36) -960ms var(--load-rounds);
+}
+.load-embers > i:nth-child(4) {
+  top: 20px;
+  animation: load-embers 1760ms steps(44) -240ms var(--load-rounds);
+}
+.load-embers > i:nth-child(5) {
+  top: 44px;
+  animation: load-embers 1520ms steps(38) -720ms var(--load-rounds);
+}
+.load-embers > i:nth-child(6) {
+  top: 33px;
+  animation: load-embers 1200ms steps(30) -1040ms var(--load-rounds);
+}
+@keyframes load-embers {
+  from { transform: none; opacity: 1; }
+  to { transform: translate(38px, -9px); opacity: 0; }
+}
+
+.load-breath > i {
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 34px;
+  background: linear-gradient(90deg, currentColor, transparent);
+  transform-origin: 0 50%;
+  opacity: 0.4;
+  animation: load-breath 1600ms steps(40) 0ms var(--load-rounds) alternate;
+}
+@keyframes load-breath {
+  from { transform: scaleX(0.35); opacity: 0.35; }
+  to { transform: scaleX(1); opacity: 0.75; }
+}
+
+.load-comet {
+  inset: -2px;
+  padding: 2.5px;
+  border-radius: 12px;
+  overflow: hidden;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.load-comet > i {
+  inset: -12px;
+  background: conic-gradient(transparent 35%, currentColor);
+  animation: load-comet 1600ms steps(40) 0ms var(--load-rounds);
+}
+@keyframes load-comet {
+  to { transform: rotate(360deg); }
+}
+
+.load-shine {
+  border-radius: 10px;
+  overflow: hidden;
+}
+.load-shine > i {
+  inset: -6px auto -6px 0;
+  width: 20px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, currentColor 70%, white), transparent);
+  opacity: 0.75;
+  transform: translateX(-40px);
+  animation: load-shine 1440ms steps(36) 0ms var(--load-rounds);
+}
+@keyframes load-shine {
+  from { transform: translateX(-30px) skewX(-18deg); }
+  to { transform: translateX(56px) skewX(-18deg); }
+}
+
+.load-shuttle {
+  inset: auto 0 -3px;
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 25%, transparent);
+}
+.load-shuttle > i {
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: translateX(12px);
+  animation: load-shuttle 1120ms steps(28) 0ms var(--load-rounds);
+}
+@keyframes load-shuttle {
+  from { transform: translateX(-18px); }
+  to { transform: translateX(42px); }
+}
+
+.load-aurora > i {
+  inset: 0 auto 0 0;
+  width: 70%;
+  background: linear-gradient(90deg, transparent, currentColor, transparent);
+  opacity: 0.3;
+  animation: load-aurora 2400ms steps(60) 0ms var(--load-rounds);
+}
+@keyframes load-aurora {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(145%); }
+}
+
+.load-typing {
+  inset: auto auto 0 1px;
+  width: 27px;
+  height: 11px;
+  border-radius: 6px;
+  background: var(--c-mantle);
+}
+.load-typing > i {
+  top: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.load-typing > i:nth-child(1) {
+  left: 3px;
+  animation: load-typing 960ms steps(6) -320ms var(--load-rounds);
+}
+.load-typing > i:nth-child(2) {
+  left: 11px;
+  animation: load-typing 960ms steps(6) -160ms var(--load-rounds);
+}
+.load-typing > i:nth-child(3) {
+  left: 19px;
+  animation: load-typing 960ms steps(6) 0ms var(--load-rounds);
+}
+@keyframes load-typing {
+  0%, 50%, 100% { transform: none; }
+  25% { transform: translateY(-3px); }
+}

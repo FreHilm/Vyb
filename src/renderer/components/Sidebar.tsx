@@ -10,6 +10,7 @@ import {
   ParallelAgent,
   Workspace,
   ACTIVE_PROFILES_WORKSPACE_ID,
+  LoadingAnimationId,
 } from '../../shared/types';
 
 interface SidebarProps {
@@ -32,6 +33,7 @@ interface SidebarProps {
   onProfileContextMenu?: (e: React.MouseEvent, profile: Profile) => void;
   initialized: Set<string>;
   showAgentBadge: boolean;
+  loadingAnimation: LoadingAnimationId;
   parallelAgents: ParallelAgent[];
   selectedParallelId: string | null;
   onSelectParallel: (parallelId: string | null) => void;
@@ -234,6 +236,7 @@ export function Sidebar({
   onReloadProfile,
   initialized,
   showAgentBadge,
+  loadingAnimation,
   iconRevision,
   hasUpdates,
   dirtyProfileIds,
@@ -260,7 +263,7 @@ export function Sidebar({
   // explicitly moves it (future drag-and-drop).
   const defaultWorkspaceId = workspaces[0]?.id ?? '';
   // Virtual "Active profiles" mode: a runtime view of every profile whose
-  // status flame is lit — any status except offline/gray (ready, working,
+  // status is lit — any status except offline/gray (ready, working,
   // needs-input). Covers PTY agents and remote/Telegram profiles alike,
   // since both feed the same status map. Flat (no folders), ordered by
   // the full layout, never persisted.
@@ -369,7 +372,7 @@ export function Sidebar({
   // until they're explicitly moved into this workspace.
   const visibleProfiles = useMemo(
     () => activeProfilesMode
-      // Virtual view: membership is "status flame lit", not workspace.
+      // Virtual view: membership is "status lit", not workspace.
       // MUST match visibleLayout's filter — buildEffectiveLayout drops
       // any layout item whose profile isn't in this list.
       ? profiles.filter((p) => isActiveProfile(p.id))
@@ -639,6 +642,7 @@ export function Sidebar({
             iconRevision={iconRevision}
             isRunning={initialized.has(profile.id)}
             showAgentBadge={showAgentBadge}
+            loadingAnimation={loadingAnimation}
             iconGenerating={pendingIconGenerations?.has(profile.id) === true}
             onClick={() => {
               onSelectProfile(profile.id);

@@ -71,17 +71,7 @@ Open settings with `Cmd+,` (macOS) or `Ctrl+,` (Windows/Linux). It's organized i
 | Shell Font Size | Shell terminal text size (10–24px) | 14 |
 | File Tree Font Size | File-explorer tree text size (9–20px) | 12 |
 | Quick Nav Key | Modifier for keyboard shortcuts (Cmd or Alt) | Cmd |
-
-### Flames
-
-The animated status indicators along each profile.
-
-| Setting | Description | Default |
-|---------|-------------|---------|
-| Intensity | Brightness / opacity | 50 |
-| Spread | How wide the flame spikes extend | 50 |
-| Length | Width of the flame zone | 50 |
-| Speed | Animation pace | 50 |
+| Loading Animation | Shown on the selected profile while its agent works: Scanner, Drip, Equalizer, Embers, Breath, Comet, Shine, Shuttle, Aurora, Typing or None | Equalizer |
 
 ### Icons
 

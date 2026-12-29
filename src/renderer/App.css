@@ -92,8 +92,7 @@
 .app-sidebar-compact .parallel-agent-text,
 .app-sidebar-compact .parallel-agent-controls,
 .app-sidebar-compact .parallel-agent-update-indicator,
-.app-sidebar-compact .sidebar-empty,
-.app-sidebar-compact .flame-indicator {
+.app-sidebar-compact .sidebar-empty {
   display: none !important;
 }
 /* Drop the whole header strip in compact mode. Its only contents
@@ -205,26 +204,26 @@
 }
 /* Brighter active state in compact mode — at the standard 6% tint the
    selected row reads barely different from a hovered one. We boost the
-   status-color mix (kept in the --flame-color custom property by
+   status-color mix (kept in the --status-color custom property by
    ProfileItem) so green/blue/yellow stays visible at a glance when
    the labels are hidden. Falls back to surface1 if the property isn't
-   set (e.g. offline status — no flame color assigned). */
+   set (e.g. offline status — no status color assigned). */
 .app-sidebar-compact .profile-item.active {
   /* Muted, balanced tint: roughly midway between the status color and the
      sidebar background. Mixed into --c-surface0 (darker than surface1) at a
      lower ratio than before so green/blue/yellow reads as "selected" without
      the previous over-saturated wash. */
-  background: color-mix(in srgb, var(--flame-color, var(--c-blue)) 22%, var(--c-surface0));
+  background: color-mix(in srgb, var(--status-color, var(--c-blue)) 22%, var(--c-surface0));
 }
 .app-sidebar-compact .profile-item.active:hover {
-  background: color-mix(in srgb, var(--flame-color, var(--c-blue)) 30%, var(--c-surface0));
+  background: color-mix(in srgb, var(--status-color, var(--c-blue)) 30%, var(--c-surface0));
 }
 /* Override the 6% .active-working tint in compact mode so it doesn't
-   compete with / dilute the .active fill above. The animated flame
-   indicators still convey activity; the row background is now just for
+   compete with / dilute the .active fill above. The loading
+   animation still conveys activity; the row background is now just for
    "this profile is selected". */
 .app-sidebar-compact .profile-item.active.active-working {
-  background: color-mix(in srgb, var(--flame-color, var(--c-blue)) 22%, var(--c-surface0));
+  background: color-mix(in srgb, var(--status-color, var(--c-blue)) 22%, var(--c-surface0));
 }
 /* Selected-icon backing in compact view: transparent profile icons (no
    baked-in background) would otherwise let the green active tint show
@@ -501,149 +500,12 @@
   background: var(--c-surface0);
 }
 
-/* Flame indicator */
-.flame-indicator {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: var(--flame-length, 24px);
-  z-index: 5;
-  overflow: hidden;
-  pointer-events: none;
-  opacity: var(--flame-intensity, 1);
-}
-
-.flame-indicator svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform: scaleX(var(--flame-spread, 1));
-  transform-origin: left center;
-}
-
-.flame-base {
-  fill: var(--flame-color);
-}
-
-.flame {
-  fill: var(--flame-color);
-  /* Anchor scaleX at x=3 (right edge of the base bar) so animated spikes
-     stay attached and never reveal a gap between base and flame. */
-  transform-origin: 3px 0;
-  opacity: 0.25;
-  transform-origin: left center;
-  transition: fill 0.3s, opacity 0.3s;
-}
-
-/* Per-spike base opacities — varied for visual depth */
-.spike-1  { opacity: 0.20; }
-.spike-2  { opacity: 0.14; }
-.spike-3  { opacity: 0.22; }
-.spike-4  { opacity: 0.15; }
-.spike-5  { opacity: 0.19; }
-.spike-6  { opacity: 0.13; }
-.spike-7  { opacity: 0.21; }
-.spike-8  { opacity: 0.17; }
-.spike-9  { opacity: 0.12; }
-.spike-10 { opacity: 0.20; }
-.spike-11 { opacity: 0.15; }
-.spike-12 { opacity: 0.23; }
-.spike-13 { opacity: 0.18; }
-
-/* Animated flames when agent is working — each spike has unique duration + delay */
-.flame-animated .flame { opacity: 0.5; }
-
-.flame-animated .spike-1  { animation: flicker1 calc(0.35s * var(--flame-speed, 1)) ease-in-out 0s      infinite alternate; }
-.flame-animated .spike-2  { animation: flicker3 calc(0.50s * var(--flame-speed, 1)) ease-in-out 0.12s   infinite alternate; }
-.flame-animated .spike-3  { animation: flicker2 calc(0.40s * var(--flame-speed, 1)) ease-in-out 0.05s   infinite alternate; }
-.flame-animated .spike-4  { animation: flicker5 calc(0.55s * var(--flame-speed, 1)) ease-in-out 0.18s   infinite alternate; }
-.flame-animated .spike-5  { animation: flicker1 calc(0.38s * var(--flame-speed, 1)) ease-in-out 0.08s   infinite alternate; }
-.flame-animated .spike-6  { animation: flicker4 calc(0.60s * var(--flame-speed, 1)) ease-in-out 0.22s   infinite alternate; }
-.flame-animated .spike-7  { animation: flicker2 calc(0.33s * var(--flame-speed, 1)) ease-in-out 0.14s   infinite alternate; }
-.flame-animated .spike-8  { animation: flicker3 calc(0.48s * var(--flame-speed, 1)) ease-in-out 0.03s   infinite alternate; }
-.flame-animated .spike-9  { animation: flicker5 calc(0.42s * var(--flame-speed, 1)) ease-in-out 0.20s   infinite alternate; }
-.flame-animated .spike-10 { animation: flicker1 calc(0.52s * var(--flame-speed, 1)) ease-in-out 0.10s   infinite alternate; }
-.flame-animated .spike-11 { animation: flicker4 calc(0.37s * var(--flame-speed, 1)) ease-in-out 0.16s   infinite alternate; }
-.flame-animated .spike-12 { animation: flicker2 calc(0.45s * var(--flame-speed, 1)) ease-in-out 0.07s   infinite alternate; }
-.flame-animated .spike-13 { animation: flicker3 calc(0.58s * var(--flame-speed, 1)) ease-in-out 0.25s   infinite alternate; }
-
-/* Calm flames for ready status — slow breathing, each spike offset */
-.flame-calm .flame { opacity: 0.2; }
-
-.flame-calm .spike-1  { animation: calm1 calc(3.0s * var(--flame-speed, 1)) ease-in-out 0s    infinite alternate; }
-.flame-calm .spike-2  { animation: calm3 calc(4.2s * var(--flame-speed, 1)) ease-in-out 0.5s  infinite alternate; }
-.flame-calm .spike-3  { animation: calm2 calc(3.4s * var(--flame-speed, 1)) ease-in-out 0.2s  infinite alternate; }
-.flame-calm .spike-4  { animation: calm5 calc(4.8s * var(--flame-speed, 1)) ease-in-out 1.1s  infinite alternate; }
-.flame-calm .spike-5  { animation: calm1 calc(3.6s * var(--flame-speed, 1)) ease-in-out 0.7s  infinite alternate; }
-.flame-calm .spike-6  { animation: calm4 calc(4.0s * var(--flame-speed, 1)) ease-in-out 1.4s  infinite alternate; }
-.flame-calm .spike-7  { animation: calm2 calc(3.2s * var(--flame-speed, 1)) ease-in-out 0.3s  infinite alternate; }
-.flame-calm .spike-8  { animation: calm3 calc(4.5s * var(--flame-speed, 1)) ease-in-out 0.9s  infinite alternate; }
-.flame-calm .spike-9  { animation: calm5 calc(3.8s * var(--flame-speed, 1)) ease-in-out 1.6s  infinite alternate; }
-.flame-calm .spike-10 { animation: calm1 calc(4.3s * var(--flame-speed, 1)) ease-in-out 0.4s  infinite alternate; }
-.flame-calm .spike-11 { animation: calm4 calc(3.5s * var(--flame-speed, 1)) ease-in-out 1.2s  infinite alternate; }
-.flame-calm .spike-12 { animation: calm2 calc(4.1s * var(--flame-speed, 1)) ease-in-out 0.6s  infinite alternate; }
-.flame-calm .spike-13 { animation: calm3 calc(3.9s * var(--flame-speed, 1)) ease-in-out 1.0s  infinite alternate; }
-
-@keyframes calm1 {
-  0% { opacity: 0.12; transform: scaleX(0.8); }
-  100% { opacity: 0.25; transform: scaleX(1.05); }
-}
-
-@keyframes calm2 {
-  0% { opacity: 0.08; transform: scaleX(0.85); }
-  100% { opacity: 0.2; transform: scaleX(1.0); }
-}
-
-@keyframes calm3 {
-  0% { opacity: 0.1; transform: scaleX(0.82); }
-  100% { opacity: 0.22; transform: scaleX(1.03); }
-}
-
-@keyframes calm4 {
-  0% { opacity: 0.12; transform: scaleX(0.85); }
-  100% { opacity: 0.2; transform: scaleX(1.0); }
-}
-
-@keyframes calm5 {
-  0% { opacity: 0.08; transform: scaleX(0.9); }
-  100% { opacity: 0.18; transform: scaleX(1.02); }
-}
-
-@keyframes flicker1 {
-  0% { opacity: 0.15; transform: scaleX(0.5); }
-  50% { opacity: 0.65; transform: scaleX(1.4); }
-  100% { opacity: 0.3; transform: scaleX(0.7); }
-}
-
-@keyframes flicker2 {
-  0% { opacity: 0.2; transform: scaleX(0.6); }
-  100% { opacity: 0.55; transform: scaleX(1.3); }
-}
-
-@keyframes flicker3 {
-  0% { opacity: 0.25; transform: scaleX(0.8); }
-  50% { opacity: 0.6; transform: scaleX(1.5); }
-  100% { opacity: 0.15; transform: scaleX(0.6); }
-}
-
-@keyframes flicker4 {
-  0% { opacity: 0.1; transform: scaleX(0.55); }
-  100% { opacity: 0.5; transform: scaleX(1.25); }
-}
-
-@keyframes flicker5 {
-  0% { opacity: 0.2; transform: scaleX(0.7); }
-  50% { opacity: 0.55; transform: scaleX(1.35); }
-  100% { opacity: 0.15; transform: scaleX(0.5); }
-}
-
 .profile-item.active-working {
-  background: color-mix(in srgb, var(--flame-color, transparent) 6%, transparent);
+  background: color-mix(in srgb, var(--status-color, transparent) 6%, transparent);
 }
 
 /* Update signal: a bell icon in the status color (no border, no bg tint).
-   Border on the row is reserved for the active profile (its flame-base). */
+   Border on the row is reserved for the active profile (its colored edge). */
 .profile-update-indicator {
   flex-shrink: 0;
   display: flex;
@@ -752,15 +614,6 @@
   border: 2.5px solid var(--c-mantle);
   transition: background-color 0.3s;
   box-shadow: 0 0 5px currentColor;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-.status-badge.working {
-  animation: pulse 1.5s ease-in-out infinite;
 }
 
 /* Edit badge — overlaid top-right of icon, visible on hover */
@@ -1523,10 +1376,6 @@
 }
 
 .delete-btn {
-.field-hint-warn {
-  color: var(--c-yellow);
-}
-
   background: none;
   border: 1px solid var(--c-red);
   border-radius: 6px;
@@ -1672,6 +1521,10 @@
   font-size: 10px;
   color: var(--c-overlay0);
   line-height: 1.4;
+}
+
+.field-hint-warn {
+  color: var(--c-yellow);
 }
 
 /* Settings tabs */
@@ -6533,79 +6386,17 @@ select option {
   transform: translateX(18px);
 }
 
-/* Flames preview */
-.flame-preview-container {
-  margin-bottom: 16px;
-}
-
-.flame-preview-bar {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-}
-
-.flame-preview-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+/* Loading animation preview: real profile rows, one per status */
+.loading-preview {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  cursor: pointer;
-  padding: 12px 16px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  transition: background 0.15s, border-color 0.15s;
+  margin-top: 8px;
 }
-
-.flame-preview-item:hover {
-  background: var(--c-surface0);
-}
-
-.flame-preview-active {
-  background: var(--c-surface0);
-  border-color: var(--c-surface2);
-}
-
-.flame-preview-profile {
-  position: relative;
-  width: 64px;
-  height: 56px;
-  background: var(--c-mantle);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.flame-preview-profile .flame-indicator {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 1;
-}
-
-.flame-preview-icon {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
+.loading-preview .profile-item {
+  cursor: default;
   border-radius: 6px;
-  border: 1px solid;
-  background: var(--c-surface0);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.flame-preview-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.flame-preview-label {
-  font-size: 11px;
-  color: var(--c-subtext0);
+  overflow: hidden;
 }
 
 /* Backup tab */

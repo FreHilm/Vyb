@@ -166,6 +166,12 @@ contextBridge.exposeInMainWorld('api', {
   setTerminalFocused: (focused: boolean): void =>
     ipcRenderer.send(IPC_CHANNELS.TERMINAL_FOCUS_CHANGED, focused),
 
+  onWindowFocusChange: (callback: (focused: boolean) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, focused: boolean) => callback(focused);
+    ipcRenderer.on(IPC_CHANNELS.WINDOW_FOCUS_CHANGED, handler);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_FOCUS_CHANGED, handler);
+  },
+
   setActiveProfile: (profileId: string | null): void =>
     ipcRenderer.send(IPC_CHANNELS.PROFILE_SET_ACTIVE, profileId),
 

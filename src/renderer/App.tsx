@@ -126,6 +126,7 @@ declare global {
       onAppBeforeQuit: (callback: () => void) => () => void;
       sendQuitDecision: (proceed: boolean) => void;
       setTerminalFocused: (focused: boolean) => void;
+      onWindowFocusChange: (callback: (focused: boolean) => void) => () => void;
       platform: string;
       getGitStatus: (cwd: string) => Promise<GitStatus>;
       gitListRepos: (cwd: string) => Promise<GitRepoInfo[]>;
@@ -346,7 +347,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   // Virtual "Active profiles" workspace toggle — runtime-only (never
   // persisted). While true, the sidebar shows every profile whose status
-  // flame is lit (any status except offline), across all workspaces.
+  // status is lit (any status except offline), across all workspaces.
   const [activeProfilesMode, setActiveProfilesMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(250);
@@ -416,13 +417,13 @@ export function App() {
   // Imperative handles to each mounted FileExplorer, so "Save all" at quit
   // can flush every dirty buffer. Keyed by view-key.
   const explorerHandles = useRef<Map<string, FileExplorerHandle>>(new Map());
-  // Quit prompt: list of { profile name, file names } with unsaved edits.
-  // Non-null shows the modal; null hides it.
-  const [quitPrompt, setQuitPrompt] = useState<{ profileName: string; files: string[] }[] | null>(null);
   const handleExplorerHandle = useCallback((key: string, handle: FileExplorerHandle | null) => {
     if (handle) explorerHandles.current.set(key, handle);
     else explorerHandles.current.delete(key);
   }, []);
+  // Quit prompt: list of { profile name, file names } with unsaved edits.
+  // Non-null shows the modal; null hides it.
+  const [quitPrompt, setQuitPrompt] = useState<{ profileName: string; files: string[] }[] | null>(null);
   const [agentSplitPercent, setAgentSplitPercent] = useState(50);
   // Parallel agents (Kanban-spawned worktree agents). Keyed by parallel agent id.
   const [parallelAgents, setParallelAgents] = useState<Map<string, ParallelAgent>>(new Map());
@@ -791,12 +792,7 @@ export function App() {
       if (typeof loaded.agentSplitPercent === 'number') {
         setAgentSplitPercent(loaded.agentSplitPercent);
       }
-      applyTheme(loaded.baseHue, loaded.darkness, loaded.textLightness, loaded.profileFontSize, {
-        intensity: loaded.flameIntensity,
-        spread: loaded.flameSpread,
-        length: loaded.flameLength,
-        speed: loaded.flameSpeed,
-      }, loaded.profileFontWeight);
+      applyTheme(loaded.baseHue, loaded.darkness, loaded.textLightness, loaded.profileFontSize, loaded.profileFontWeight);
 
       // Restore per-profile function-tab + split-view layout. The
       // matching `running` sets are seeded too so the corresponding
@@ -1428,14 +1424,16 @@ export function App() {
     };
   }, []);
 
+  // Pauses the loading animations while Vyb is in the background. Comes from
+  // the main process because the DOM's own blur also fires when focus moves
+  // into a web tab, where the user is still in the app.
+  useEffect(() => window.api.onWindowFocusChange((focused) => {
+    document.documentElement.classList.toggle('window-unfocused', !focused);
+  }), []);
+
   // Apply theme whenever settings change
   useEffect(() => {
-    applyTheme(settings.baseHue, settings.darkness, settings.textLightness, settings.profileFontSize, {
-      intensity: settings.flameIntensity,
-      spread: settings.flameSpread,
-      length: settings.flameLength,
-      speed: settings.flameSpeed,
-    }, settings.profileFontWeight);
+    applyTheme(settings.baseHue, settings.darkness, settings.textLightness, settings.profileFontSize, settings.profileFontWeight);
   }, [settings]);
 
   // Sync active profile to main process for notification suppression + persist
@@ -2627,6 +2625,7 @@ export function App() {
         onMoveToWorkspace={handleMoveToWorkspace}
         initialized={initialized}
         showAgentBadge={settings.showAgentBadge !== false}
+        loadingAnimation={settings.loadingAnimation}
         parallelAgents={[...parallelAgents.values()]}
         selectedParallelId={selectedParallelId}
         pendingIconGenerations={pendingIconGenerations}

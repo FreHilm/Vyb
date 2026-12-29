@@ -403,6 +403,13 @@ const createWindow = () => {
   // unsaved-files check runs before the renderer is torn down. Cmd+Q goes
   // through before-quit instead; both funnel through the same handshake via
   // `unsavedConfirmed`. Once confirmed (or already quitting) we let it close.
+  const win = mainWindow;
+  const reportFocus = (focused: boolean) => {
+    if (!win.isDestroyed()) win.webContents.send(IPC_CHANNELS.WINDOW_FOCUS_CHANGED, focused);
+  };
+  win.on('focus', () => reportFocus(true));
+  win.on('blur', () => reportFocus(false));
+
   mainWindow.on('close', (e) => {
     if (quitHandled || unsavedConfirmed) return;
     if (requestUnsavedCheck()) e.preventDefault();

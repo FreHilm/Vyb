@@ -104,6 +104,10 @@ export interface ProfileMemoryMap {
   [profileId: string]: ProfileMemory;
 }
 
+export type LoadingAnimationId =
+  | 'scanner' | 'drip' | 'equalizer' | 'embers' | 'breath'
+  | 'comet' | 'shine' | 'shuttle' | 'aurora' | 'typing' | 'none';
+
 export interface AppSettings {
   baseHue: number; // 0-360, default 240 (purple), 360 = grayscale
   darkness: number; // 0-100, default 0. Scales lightness down toward black.
@@ -155,10 +159,8 @@ export interface AppSettings {
   /** ID of the currently-visible workspace in the sidebar. */
   activeWorkspaceId: string;
   gpuAcceleration: 'auto' | 'canvas' | 'off'; // Terminal rendering: auto tries WebGL, canvas skips WebGL, off disables GPU
-  flameIntensity: number; // 0-100, default 9. Controls flame brightness/opacity.
-  flameSpread: number; // 0-100, default 26. Controls horizontal spread of flame spikes.
-  flameLength: number; // 0-100, default 64. Controls how far flames extend from edge.
-  flameSpeed: number; // 0-100, default 23. Controls animation speed.
+  /** Activity indicator on the selected profile while its agent works. */
+  loadingAnimation: LoadingAnimationId;
   showAgentBadge: boolean; // Show agent logo badge on profile items
   /** When true, command-bar action buttons (Terminal, Mic, Folder) render
    * with a text label next to the icon. False = icon-only. External app
@@ -400,10 +402,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   workspaces: [],
   activeWorkspaceId: '',
   gpuAcceleration: 'auto',
-  flameIntensity: 9,
-  flameSpread: 26,
-  flameLength: 64,
-  flameSpeed: 23,
+  loadingAnimation: 'equalizer',
   showAgentBadge: true,
   showActionLabels: false,
   ordnaMode: 'web',
@@ -531,9 +530,9 @@ export const IPC_CHANNELS = {
   /** Returns true if the absolute path exists on disk. Used to detect
    * agent profiles whose working directory has been moved/deleted so
    * the user can be prompted to relocate or remove the profile. */
+  FS_PATH_EXISTS: 'fs:pathExists',
   FS_DIR_STATUS: 'fs:dirStatus',
   FS_ENSURE_DIR: 'fs:ensureDir',
-  FS_PATH_EXISTS: 'fs:pathExists',
   SETTINGS_LOAD: 'settings:load',
   SETTINGS_SAVE: 'settings:save',
   SETTINGS_OPEN_DIALOG: 'settings:openDialog',
@@ -714,6 +713,7 @@ export const IPC_CHANNELS = {
   // the native clipboard menu roles can be dropped while it does (xterm owns
   // Cmd+C/V/X/A itself; a menu accelerator would otherwise swallow them).
   TERMINAL_FOCUS_CHANGED: 'terminal:focusChanged',
+  WINDOW_FOCUS_CHANGED: 'window:focusChanged',
   /** Pop the native application menu as a dropdown — used by the
    * in-app menu button on Windows/Linux where the custom title bar
    * hides the native menu bar. */

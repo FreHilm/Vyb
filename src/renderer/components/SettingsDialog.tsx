@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppSettings, ExternalApp, AgentConfig, DEFAULT_AGENTS } from '../../shared/types';
+import { AppSettings, ExternalApp, AgentConfig, DEFAULT_AGENTS, LoadingAnimationId } from '../../shared/types';
 
 // Built-in agent IDs that cannot be deleted
 const BUILTIN_AGENT_IDS = new Set(DEFAULT_AGENTS.map((a) => a.id));
@@ -62,6 +62,8 @@ const AGENT_ICONS: Record<string, { viewBox: string; paths: string[]; color: str
   },
 };
 import { hueToPreviewColor, applyTheme } from '../theme';
+import { LoadingAnimation, LOADING_ANIMATIONS } from './LoadingAnimation';
+import { STATUS_COLORS, STATUS_LABELS } from './ProfileItem';
 import { APP_ICONS, APP_ICON_LABELS } from '../icons';
 
 interface SettingsDialogProps {
@@ -74,7 +76,7 @@ interface SettingsDialogProps {
   profilesWithoutIcons: number;
 }
 
-type SettingsTab = 'appearance' | 'flames' | 'agents' | 'icons' | 'apps' | 'integrations' | 'ordna' | 'backup' | 'functions';
+type SettingsTab = 'appearance' | 'agents' | 'icons' | 'apps' | 'integrations' | 'ordna' | 'backup' | 'functions';
 
 type IconModelProvider = 'openai' | 'gemini';
 type IconModelOption = { id: string; label: string };
@@ -288,11 +290,7 @@ export function SettingsDialog({
   const [navModifierKey, setNavModifierKey] = useState(settings.navModifierKey);
   // gpuAcceleration is forced to 'auto' on save — see save handler. No
   // local state needed since the picker UI was removed.
-  const [flameIntensity, setFlameIntensity] = useState(settings.flameIntensity);
-  const [flameSpread, setFlameSpread] = useState(settings.flameSpread);
-  const [flameLength, setFlameLength] = useState(settings.flameLength);
-  const [flameSpeed, setFlameSpeed] = useState(settings.flameSpeed);
-  const [flamePreviewMode, setFlamePreviewMode] = useState<'working' | 'ready' | 'needs-input'>('working');
+  const [loadingAnimation, setLoadingAnimation] = useState(settings.loadingAnimation);
   const [editingAgentIdx, setEditingAgentIdx] = useState<number | null>(null);
   const [showAgentBadge, setShowAgentBadge] = useState(settings.showAgentBadge !== false);
   const [showActionLabels, setShowActionLabels] = useState(settings.showActionLabels === true);
@@ -325,7 +323,7 @@ export function SettingsDialog({
 
   // ── Live-preview theme changes ─────────────────────────────────
   // Re-applies the theme on every tweak so the user sees colour /
-  // darkness / text lightness / typography / flame settings update
+  // darkness / text lightness / typography settings update
   // in the app behind the dialog as they drag the sliders. If they
   // close the dialog without saving, the cleanup effect snaps the
   // theme back to what it was on mount (the `originalRef` snapshot).
@@ -338,23 +336,13 @@ export function SettingsDialog({
     profileFontSize: settings.profileFontSize,
     profileFontWeight: settings.profileFontWeight,
     fileTreeFontSize: settings.fileTreeFontSize ?? 12,
-    flameIntensity: settings.flameIntensity,
-    flameSpread: settings.flameSpread,
-    flameLength: settings.flameLength,
-    flameSpeed: settings.flameSpeed,
   });
   const savedRef = useRef(false);
 
   useEffect(() => {
-    applyTheme(baseHue, darkness, textLightness, profileFontSize, {
-      intensity: flameIntensity,
-      spread: flameSpread,
-      length: flameLength,
-      speed: flameSpeed,
-    }, profileFontWeight);
+    applyTheme(baseHue, darkness, textLightness, profileFontSize, profileFontWeight);
   }, [
     baseHue, darkness, textLightness, profileFontSize, profileFontWeight,
-    flameIntensity, flameSpread, flameLength, flameSpeed,
   ]);
 
   // Live-preview the file-tree font size (same pattern as applyTheme above).
@@ -366,12 +354,7 @@ export function SettingsDialog({
     return () => {
       if (savedRef.current) return;
       const o = originalRef.current;
-      applyTheme(o.baseHue, o.darkness, o.textLightness, o.profileFontSize, {
-        intensity: o.flameIntensity,
-        spread: o.flameSpread,
-        length: o.flameLength,
-        speed: o.flameSpeed,
-      }, o.profileFontWeight);
+      applyTheme(o.baseHue, o.darkness, o.textLightness, o.profileFontSize, o.profileFontWeight);
       document.documentElement.style.setProperty('--file-tree-font-size', `${o.fileTreeFontSize}px`);
     };
   }, []);
@@ -409,10 +392,7 @@ export function SettingsDialog({
       navModifierKey,
       // Terminal rendering is locked to 'auto' — picker is hidden.
       gpuAcceleration: 'auto',
-      flameIntensity,
-      flameSpread,
-      flameLength,
-      flameSpeed,
+      loadingAnimation,
       showAgentBadge,
       showActionLabels,
       ordnaMode,
@@ -458,8 +438,7 @@ export function SettingsDialog({
         </div>
 
         <div className="settings-tabs">
-          {/* Tabs sorted alphabetically by label. (Flames tab still hidden
-              — see DEFAULT_SETTINGS. Backup tab is gated on BACKUP_TAB_ENABLED.) */}
+          {/* Tabs sorted alphabetically by label. (Backup tab is gated on BACKUP_TAB_ENABLED.) */}
           <button
             className={`settings-tab ${tab === 'agents' ? 'settings-tab-active' : ''}`}
             onClick={() => setTab('agents')}
@@ -957,6 +936,49 @@ export function SettingsDialog({
                 </span>
               </div>
 
+              <label className="field">
+                <span className="field-label">Loading animation</span>
+                <select
+                  className="field-select"
+                  value={loadingAnimation}
+                  onChange={(e) => setLoadingAnimation(e.target.value as LoadingAnimationId)}
+                >
+                  {LOADING_ANIMATIONS.map((a) => (
+                    <option key={a.id} value={a.id}>{a.label}</option>
+                  ))}
+                </select>
+                <div className="loading-preview">
+                  {(['working', 'needs-input', 'ready'] as const).map((status) => (
+                    <div
+                      // Restart on every choice so "needs input" plays again.
+                      key={`${loadingAnimation}-${status}`}
+                      className="profile-item active active-working"
+                      style={{ '--status-color': STATUS_COLORS[status] } as React.CSSProperties}
+                    >
+                      <LoadingAnimation animation={loadingAnimation} status={status} slot="row" />
+                      <div className="profile-icon-wrap">
+                        <div className="profile-icon">
+                          <div className="profile-icon-placeholder">V</div>
+                          <div
+                            className="status-badge"
+                            style={{ backgroundColor: STATUS_COLORS[status], color: STATUS_COLORS[status] }}
+                          />
+                        </div>
+                        <LoadingAnimation animation={loadingAnimation} status={status} slot="icon" />
+                      </div>
+                      <div className="profile-info">
+                        <span className="profile-name">{STATUS_LABELS[status]}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <span className="field-hint">
+                  Shown on the selected profile while its agent works. When the
+                  agent needs input it plays three times, then stays still. It
+                  pauses while Vyb is in the background.
+                </span>
+              </label>
+
               {/* Terminal Rendering picker hidden — `auto` is always
                   forced (see `gpuAcceleration` initialisation below).
                   We still keep the underlying setting + render-pipeline
@@ -985,118 +1007,6 @@ export function SettingsDialog({
                   />
                   <span className="toggle-slider" />
                 </label>
-              </label>
-            </>
-          )}
-
-          {tab === 'flames' && (
-            <>
-              <div className="flame-preview-container">
-                <div className="flame-preview-bar">
-                  {(['working', 'ready', 'needs-input'] as const).map((mode) => {
-                    const colors = { working: '#3b82f6', ready: '#22c55e', 'needs-input': '#eab308' };
-                    const isAnimated = mode === 'working' || mode === 'needs-input';
-                    const isCalm = mode === 'ready';
-                    const intensityVal = 0.2 + (flameIntensity / 100) * 1.8;
-                    const spreadVal = 0.2 + (flameSpread / 100) * 2.3;
-                    const lengthVal = Math.round(6 + (flameLength / 100) * 54);
-                    const speedVal = flameSpeed <= 50
-                      ? 1 + (50 - flameSpeed) / 50 * 2
-                      : 1 - (flameSpeed - 50) / 50 * 0.85;
-                    return (
-                      <div
-                        key={mode}
-                        className={`flame-preview-item ${flamePreviewMode === mode ? 'flame-preview-active' : ''}`}
-                        onClick={() => setFlamePreviewMode(mode)}
-                      >
-                        <div className="flame-preview-profile">
-                          <div
-                            className={`flame-indicator ${isAnimated ? 'flame-animated' : isCalm ? 'flame-calm' : ''}`}
-                            style={{
-                              '--flame-color': colors[mode],
-                              width: `${lengthVal}px`,
-                              opacity: intensityVal,
-                              '--flame-speed': `${speedVal}`,
-                            } as React.CSSProperties}
-                          >
-                            <svg viewBox="0 0 24 60" preserveAspectRatio="none" fill="none"
-                              style={{ transform: `scaleX(${spreadVal})`, transformOrigin: 'left center' }}
-                            >
-                              <rect className="flame-base" x="0" y="0" width="3" height="60" />
-                              <path className="flame spike-1"  d="M3 0 L12 2 L3 5z" />
-                              <path className="flame spike-2"  d="M3 4 L7 6.5 L3 8z" />
-                              <path className="flame spike-3"  d="M3 7 L16 10 L3 14z" />
-                              <path className="flame spike-4"  d="M3 13 L9 15 L3 18z" />
-                              <path className="flame spike-5"  d="M3 17 L14 19.5 L3 23z" />
-                              <path className="flame spike-6"  d="M3 22 L8 24.5 L3 28z" />
-                              <path className="flame spike-7"  d="M3 26 L17 29.5 L3 33z" />
-                              <path className="flame spike-8"  d="M3 32 L11 35 L3 38z" />
-                              <path className="flame spike-9"  d="M3 37 L6 39 L3 42z" />
-                              <path className="flame spike-10" d="M3 40 L15 43 L3 47z" />
-                              <path className="flame spike-11" d="M3 46 L9 48.5 L3 52z" />
-                              <path className="flame spike-12" d="M3 50 L18 53 L3 57z" />
-                              <path className="flame spike-13" d="M3 56 L10 58 L3 60z" />
-                            </svg>
-                          </div>
-                          <div className="flame-preview-icon" style={{ borderColor: colors[mode] + '44' }}>
-                            <div className="flame-preview-dot" style={{ backgroundColor: colors[mode] }} />
-                          </div>
-                        </div>
-                        <span className="flame-preview-label">
-                          {mode === 'working' ? 'Working' : mode === 'ready' ? 'Ready' : 'Needs Input'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <label className="field">
-                <span className="field-label">Intensity</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={flameIntensity}
-                  onChange={(e) => setFlameIntensity(Number(e.target.value))}
-                />
-                <span className="field-hint">Brightness and opacity of the flames</span>
-              </label>
-
-              <label className="field">
-                <span className="field-label">Spread</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={flameSpread}
-                  onChange={(e) => setFlameSpread(Number(e.target.value))}
-                />
-                <span className="field-hint">How wide the flame spikes extend horizontally</span>
-              </label>
-
-              <label className="field">
-                <span className="field-label">Length</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={flameLength}
-                  onChange={(e) => setFlameLength(Number(e.target.value))}
-                />
-                <span className="field-hint">Width of the flame zone along the profile edge</span>
-              </label>
-
-              <label className="field">
-                <span className="field-label">Speed</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={flameSpeed}
-                  onChange={(e) => setFlameSpeed(Number(e.target.value))}
-                />
-                <span className="field-hint">Animation speed — slow breathing to rapid flicker</span>
               </label>
             </>
           )}

@@ -122,14 +122,14 @@ The worker keeps a 2000-char stripped buffer + 4000-char raw buffer per profile 
 
 ### Theming
 
-`src/renderer/theme.ts` defines Catppuccin Mocha palette as HSL values. `applyTheme()` shifts hues by `baseHue - 240`, scales lightness by `darkness`, overrides text lightness. Value 360 = grayscale. Colors applied as CSS variables (`--c-base`, `--c-mantle`, etc.). Terminal themes generated via `getTerminalTheme()`. Flame settings (intensity, spread, length, speed) also applied as CSS variables (`--flame-intensity`, `--flame-spread`, `--flame-length`, `--flame-speed`).
+`src/renderer/theme.ts` defines Catppuccin Mocha palette as HSL values. `applyTheme()` shifts hues by `baseHue - 240`, scales lightness by `darkness`, overrides text lightness. Value 360 = grayscale. Colors applied as CSS variables (`--c-base`, `--c-mantle`, etc.). Terminal themes generated via `getTerminalTheme()`.
 
 ### Config & Persistence
 
 All in `app.getPath('userData')` (`~/Library/Application Support/Vyb/` — auto-migrated from the legacy `AgentDispatch/` directory on first launch after the rebrand):
 
 - `profiles.json` — profile definitions (tilde-collapsed paths)
-- `settings.json` — appearance, fonts, AI keys, external apps, flame settings, pane sizes, nav key, last active profile, GPU acceleration
+- `settings.json` — appearance, fonts, AI keys, external apps, loading animation, pane sizes, nav key, last active profile, GPU acceleration
 - `layout.json` — sidebar folder structure and ordering
 - `icons/` — generated profile icons
 
@@ -180,9 +180,15 @@ Settings → Apps tab. Each app: `name`, `icon` (key from `src/renderer/icons.ts
 
 Language detection by extension (JS/TS/JSON/CSS/HTML/Python/Markdown). Image files render as `<img>` via `local-file://`.
 
-### Flame Indicators
+### Loading Animations
 
-13 individual spike triangles with independent animation timing/delays for organic randomness. Configurable via Settings → Flames: intensity (opacity), spread (horizontal scale), length (zone width), speed (animation pace). CSS variables `--flame-intensity`, `--flame-spread`, `--flame-length`, `--flame-speed` control the rendering. Live preview in settings shows Working, Ready, and Needs Input states.
+`LoadingAnimation.tsx` + `LoadingAnimation.css` draw the activity indicator on the selected profile, picked in Settings → Appearance (`settings.loadingAnimation`, with live preview). Each animation has a `slot`: `row` (across the profile row) or `icon` (on the profile icon, so it also works in the compact sidebar). Color comes from `--status-color`.
+
+They can run for hours, so they must stay cheap. The previous flame SVG used about half a CPU core:
+
+- Parts are only rendered while `working` or `needs-input`; `ready` shows a still edge, `offline` nothing. `needs-input` plays three rounds, then holds.
+- Animate only `transform`/`opacity`, on a few elements, with `steps()` at 40 ms per step. Linear/eased timing redraws on every screen refresh.
+- `html.window-unfocused` pauses them. It is driven by the main process (`WINDOW_FOCUS_CHANGED`), because DOM `blur` also fires when focus moves into a `<webview>`.
 
 ### Icon Generation
 
@@ -227,7 +233,6 @@ The build entries are registered in `forge.config.ts` under `VitePlugin.build[]`
 - `pendingCompletions: Map<profileId, Timeout>` in `ipc-handlers.ts` arbitrates the 5 s confirmation window; cleared on any non-ready transition.
 - `coalesceStates: Map<profileId, { pending, flushTimer }>` in `ipc-handlers.ts` is the PTY chunk coalesce buffer.
 - `flowStates: Map<profileId, { pending, paused, buffer }>` is the renderer-load back-pressure tracker; `pending` is in UTF-8 bytes.
-- Flame indicator: SVG with 13 individual spike paths, color from status, animated via CSS keyframes when working/needs-input, calm breathing when ready.
 - Icon bounce animation on profile select (scale + translate + wiggle + motion blur).
 - `shellOpenedRef` tracks which profiles have had shell opened (prevents unmount/remount).
 - `shellCountRef` tracks shell terminal count for keyboard pane cycling.

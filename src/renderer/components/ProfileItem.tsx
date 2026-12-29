@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { Profile, AgentStatus } from '../../shared/types';
+import { Profile, AgentStatus, LoadingAnimationId } from '../../shared/types';
+import { LoadingAnimation } from './LoadingAnimation';
 
 // Agent icons — same definitions as ProfileEditor/SettingsDialog
 const AGENT_ICON_DEFS: Record<string, { viewBox: string; paths: string[]; color: string; stroke?: boolean }> = {
@@ -43,6 +44,7 @@ interface ProfileItemProps {
   iconRevision: number;
   isRunning: boolean;
   showAgentBadge: boolean;
+  loadingAnimation: LoadingAnimationId;
   /** True while the AI icon generator is running for this profile. Shows
    * a small overlay spinner so the sidebar reflects in-flight work. */
   iconGenerating?: boolean;
@@ -54,14 +56,14 @@ interface ProfileItemProps {
   onContextMenu?: (e: React.MouseEvent) => void;
 }
 
-const STATUS_COLORS: Record<AgentStatus, string> = {
+export const STATUS_COLORS: Record<AgentStatus, string> = {
   ready: '#22c55e',
   working: '#3b82f6',
   'needs-input': '#eab308',
   offline: '#6b7280',
 };
 
-const STATUS_LABELS: Record<AgentStatus, string> = {
+export const STATUS_LABELS: Record<AgentStatus, string> = {
   ready: 'Ready',
   working: 'Working',
   'needs-input': 'Needs Input',
@@ -77,6 +79,7 @@ export function ProfileItem({
   iconRevision,
   isRunning,
   showAgentBadge,
+  loadingAnimation,
   iconGenerating = false,
   onClick,
   onEdit,
@@ -102,8 +105,7 @@ export function ProfileItem({
     onEdit();
   };
 
-  const isAnimated = status === 'working' || status === 'needs-input';
-  const isCalm = status === 'ready';
+  const isOnline = status !== 'offline';
   // Temp/scratch projects live in a `vyb-agent-…` mkdtemp directory
   // (created by the profile editor's "Temp" button). Flag them with a "T".
   const isTemp = profile.workingDirectory.includes('vyb-agent-');
@@ -111,41 +113,19 @@ export function ProfileItem({
   const itemStyle: React.CSSProperties | undefined =
     hasUpdate && !isActive
       ? ({ '--update-color': STATUS_COLORS[status] } as React.CSSProperties)
-      : isActive && (isAnimated || isCalm)
-        ? ({ '--flame-color': STATUS_COLORS[status] } as React.CSSProperties)
+      : isActive && isOnline
+        ? ({ '--status-color': STATUS_COLORS[status] } as React.CSSProperties)
         : undefined;
 
   return (
     <div
-      className={`profile-item ${isActive ? 'active' : ''} ${hasUpdate && !isActive ? 'has-update' : ''} ${isActive && (isAnimated || isCalm) ? 'active-working' : ''}`}
+      className={`profile-item ${isActive ? 'active' : ''} ${hasUpdate && !isActive ? 'has-update' : ''} ${isActive && isOnline ? 'active-working' : ''}`}
       style={itemStyle}
       onClick={onClick}
       onContextMenu={onContextMenu}
       title={profile.name}
     >
-      {isActive && (
-        <div
-          className={`flame-indicator ${isAnimated ? 'flame-animated' : isCalm ? 'flame-calm' : ''}`}
-          style={{ '--flame-color': STATUS_COLORS[status] } as React.CSSProperties}
-        >
-          <svg viewBox="0 0 24 60" preserveAspectRatio="none" fill="none">
-            <rect className="flame-base" x="0" y="0" width="3" height="60" />
-            <path className="flame spike-1"  d="M3 0 L12 2 L3 5z" />
-            <path className="flame spike-2"  d="M3 4 L7 6.5 L3 8z" />
-            <path className="flame spike-3"  d="M3 7 L16 10 L3 14z" />
-            <path className="flame spike-4"  d="M3 13 L9 15 L3 18z" />
-            <path className="flame spike-5"  d="M3 17 L14 19.5 L3 23z" />
-            <path className="flame spike-6"  d="M3 22 L8 24.5 L3 28z" />
-            <path className="flame spike-7"  d="M3 26 L17 29.5 L3 33z" />
-            <path className="flame spike-8"  d="M3 32 L11 35 L3 38z" />
-            <path className="flame spike-9"  d="M3 37 L6 39 L3 42z" />
-            <path className="flame spike-10" d="M3 40 L15 43 L3 47z" />
-            <path className="flame spike-11" d="M3 46 L9 48.5 L3 52z" />
-            <path className="flame spike-12" d="M3 50 L18 53 L3 57z" />
-            <path className="flame spike-13" d="M3 56 L10 58 L3 60z" />
-          </svg>
-        </div>
-      )}
+      {isActive && <LoadingAnimation animation={loadingAnimation} status={status} slot="row" />}
       <div className="profile-icon-wrap">
         <div className={`profile-icon ${bouncing ? 'icon-bounce' : ''}`}>
           {profile.icon ? (
@@ -156,7 +136,7 @@ export function ProfileItem({
             </div>
           )}
           <div
-            className={`status-badge ${status === 'working' ? 'working' : ''}`}
+            className="status-badge"
             style={{
               backgroundColor: STATUS_COLORS[status],
               color: STATUS_COLORS[status],
@@ -187,6 +167,7 @@ export function ProfileItem({
             </div>
           )}
         </div>
+        {isActive && <LoadingAnimation animation={loadingAnimation} status={status} slot="icon" />}
         {/* Agent badge lives OUTSIDE .profile-icon's overflow:hidden +
             border-radius — otherwise the rounded corner crops it. */}
         {showAgentBadge && profile.agentId && (

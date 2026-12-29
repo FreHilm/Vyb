@@ -114,7 +114,7 @@ const coalesceStates: Map<string, CoalesceState> = new Map();
 // A resize sends SIGWINCH, which makes full-screen agents (notably Claude
 // Code) repaint their entire view. That burst trips the status detector's
 // "working" heuristic (spinner glyphs / large chunk) and the agent
-// spuriously flips to "working" (blue flames) just from dragging the
+// spuriously flips to "working" (blue) just from dragging the
 // window. We suppress status detection for a short window after each
 // resize so a pure redraw isn't mistaken for real activity. The window
 // extends on every resize event, covering the whole drag plus the repaint.
@@ -632,7 +632,7 @@ export function setupIpcHandlers(window: BrowserWindow): void {
 
   // Remote-agent chat transport (Hermes over Telegram). Statuses are
   // synthesized onto the normal PROFILE_STATUS_CHANGE channel so sidebar
-  // flames / dots behave exactly like PTY agents.
+  // status dots behave exactly like PTY agents.
   const telegramTransport = new TelegramTransport(
     (event) => safeSend(IPC_CHANNELS.REMOTE_CHAT_EVENT, event),
     (profileId, status) => safeSend(IPC_CHANNELS.PROFILE_STATUS_CHANGE, { profileId, status, hasNewContent: false }),

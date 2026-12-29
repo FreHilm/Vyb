@@ -4,7 +4,7 @@ import type { Workspace } from '../../shared/types';
 import { ACTIVE_PROFILES_WORKSPACE_ID } from '../../shared/types';
 
 interface Props {
-  /** Count of profiles with a lit status flame (any status except
+  /** Count of profiles with a lit status (any status except
    * offline) — shown on the pinned virtual "Active profiles" row at the
    * top of the menu. Selecting that row calls onSelect with
    * ACTIVE_PROFILES_WORKSPACE_ID (runtime-only view, never persisted). */
