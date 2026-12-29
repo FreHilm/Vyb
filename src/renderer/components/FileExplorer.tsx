@@ -2163,6 +2163,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     mountEditor(filePath);
   }, [saveCurrentDoc, mountEditor]);
 
+  // Tabs to restore, captured up front so later parent re-renders (which
+  // can keep handing us fresh-but-equal objects) don't re-trigger it.
+  const initialTabsRef = useRef(initialTabs);
+  const restoredTabsRef = useRef(false);
+
   // External open-file request (e.g. file link clicked in the agent
   // terminal). Opens in a new tab so we don't clobber unsaved work in the
   // active tab; if the file is already open we just switch to its tab.
@@ -2170,16 +2175,16 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   useEffect(() => {
     if (hidden) return;
     if (!pendingOpenPath) return;
+    // The request can be what mounts this explorer. Let the remembered tabs
+    // come back first, or the restore below would overwrite the new tab;
+    // openInTab changes with `tabs`, which re-runs this effect.
+    if (!restoredTabsRef.current && initialTabsRef.current?.paths?.length) return;
     openInTab(pendingOpenPath.path, true, pendingOpenPath.line);
     setRevealRequest({ path: pendingOpenPath.path, nonce: pendingOpenPath.nonce });
     onPendingOpenHandled?.();
   }, [hidden, pendingOpenPath, openInTab, onPendingOpenHandled]);
 
-  // Restore tabs once on first mount. We capture the prop into a ref
-  // up front so later parent re-renders (which can keep handing us
-  // fresh-but-equal objects) don't re-trigger the restore.
-  const initialTabsRef = useRef(initialTabs);
-  const restoredTabsRef = useRef(false);
+  // Restore tabs once on first mount.
   useEffect(() => {
     if (restoredTabsRef.current) return;
     const initial = initialTabsRef.current;
@@ -2194,7 +2199,10 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
     // mountEditor tries to attach. Without this, the very first
     // restored buffer would be skipped (mountEditor early-returns when
     // `editorRef.current` is still null).
-    requestAnimationFrame(() => { mountEditor(target); });
+    requestAnimationFrame(() => {
+      // An open-file request may already have put another file in front.
+      if (!activePathRef.current) mountEditor(target);
+    });
   }, [mountEditor]);
 
   // Emit the open-tab list whenever it changes so App.tsx can persist

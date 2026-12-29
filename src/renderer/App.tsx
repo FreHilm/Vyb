@@ -7,7 +7,8 @@ import { ShellPane } from './components/ShellPane';
 import { ProfileEditor } from './components/ProfileEditor';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ResizeHandle } from './components/ResizeHandle';
-import { FileExplorer, type FileExplorerHandle } from './components/FileExplorer';
+import type { FileExplorerHandle } from './components/FileExplorer';
+import { FileExplorerHost } from './components/FileExplorerHost';
 import { QuickOpenDialog } from './components/QuickOpenDialog';
 import { SessionPickerDialog } from './components/SessionPickerDialog';
 import { RemoteChatPane } from './components/RemoteChatPane';
@@ -416,6 +417,10 @@ export function App() {
   // Quit prompt: list of { profile name, file names } with unsaved edits.
   // Non-null shows the modal; null hides it.
   const [quitPrompt, setQuitPrompt] = useState<{ profileName: string; files: string[] }[] | null>(null);
+  const handleExplorerHandle = useCallback((key: string, handle: FileExplorerHandle | null) => {
+    if (handle) explorerHandles.current.set(key, handle);
+    else explorerHandles.current.delete(key);
+  }, []);
   const [agentSplitPercent, setAgentSplitPercent] = useState(50);
   // Parallel agents (Kanban-spawned worktree agents). Keyed by parallel agent id.
   const [parallelAgents, setParallelAgents] = useState<Map<string, ParallelAgent>>(new Map());
@@ -2730,7 +2735,8 @@ export function App() {
             {splitMode && (
               <ResizeHandle direction="horizontal" onResize={handleAgentSplitResize} onResizeEnd={handleAgentSplitResizeEnd} />
             )}
-            {/* Mount one FileExplorer per view in filesRunning. Same
+            {/* One FileExplorer per view in filesRunning, mounted the first
+                time that view is shown (see FileExplorerHost). Same
                 persist-in-background pattern as Kanban / Web — keeps open
                 tabs and unsaved edits alive when switching profiles or
                 hiding the tab. The active instance gets pendingOpenPath
@@ -2749,12 +2755,10 @@ export function App() {
               }
               const visible = key === activeViewKey && filesViews.has(key);
               return (
-                <FileExplorer
+                <FileExplorerHost
                   key={key}
-                  ref={(h) => {
-                    if (h) explorerHandles.current.set(key, h);
-                    else explorerHandles.current.delete(key);
-                  }}
+                  viewKey={key}
+                  onHandle={handleExplorerHandle}
                   workingDirectory={cwd}
                   hidden={!visible}
                   onDirtyChange={(names) => {
