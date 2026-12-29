@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitRepoInfo, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskPayload, ParallelAgent, resolveAgent, DEFAULT_AGENTS, DEFAULT_SETTINGS } from '../shared/types';
+import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitRepoInfo, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskPayload, ParallelAgent, resolveAgent, DEFAULT_AGENTS, DEFAULT_SETTINGS, DirStatus, EnsureDirResult } from '../shared/types';
 import { PtyManager } from './pty-manager';
 import { prepareShellHistory } from './shell-history';
 import { getResolvedShellEnv } from './shell-env';
@@ -1121,6 +1121,37 @@ export function setupIpcHandlers(window: BrowserWindow): void {
       return fs.existsSync(p);
     } catch {
       return false;
+    }
+  });
+
+  const expandHome = (p: string): string => p.trim().replace(/^~(?=$|[\\/])/, os.homedir());
+  const dirStatus = (dir: string): DirStatus => {
+    if (!path.isAbsolute(dir)) return 'invalid';
+    const stat = fs.statSync(dir, { throwIfNoEntry: false });
+    if (!stat) return 'missing';
+    return stat.isDirectory() ? 'directory' : 'file';
+  };
+
+  ipcMain.handle(IPC_CHANNELS.FS_DIR_STATUS, (_, p: string): DirStatus => {
+    try {
+      return dirStatus(expandHome(p));
+    } catch {
+      return 'invalid';
+    }
+  });
+
+  // Create a new profile's working directory if it isn't there yet. An
+  // existing directory is left exactly as it is.
+  ipcMain.handle(IPC_CHANNELS.FS_ENSURE_DIR, (_, p: string): EnsureDirResult => {
+    const dir = expandHome(p);
+    try {
+      const status = dirStatus(dir);
+      if (status === 'invalid') return { ok: false, error: 'Enter a full path, starting with / or ~.' };
+      if (status === 'file') return { ok: false, error: 'This path is a file, not a folder.' };
+      if (status === 'missing') fs.mkdirSync(dir, { recursive: true });
+      return { ok: true, path: dir };
+    } catch (err) {
+      return { ok: false, error: `Could not create the folder: ${err instanceof Error ? err.message : String(err)}` };
     }
   });
 

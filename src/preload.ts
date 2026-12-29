@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitRepoInfo, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState } from './shared/types';
+import { IPC_CHANNELS, Profile, AppSettings, SidebarLayout, GitStatus, GitRepoInfo, GitCommit, GitRef, GitCheckoutResult, GitCommitResult, GitOpResult, GitMergeResult, GitMergePreviewResult, GitRebaseResult, GitCreatePrResult, GitStash, FileEntry, ProfileMemoryMap, OrdnaTaskEnvelope, ParallelAgent, EditMenuAction, EditMenuState, DirStatus, EnsureDirResult } from './shared/types';
 
 contextBridge.exposeInMainWorld('api', {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
@@ -127,6 +127,10 @@ contextBridge.exposeInMainWorld('api', {
 
   pathExists: (p: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.FS_PATH_EXISTS, p),
+  dirStatus: (p: string): Promise<DirStatus> =>
+    ipcRenderer.invoke(IPC_CHANNELS.FS_DIR_STATUS, p),
+  ensureDir: (p: string): Promise<EnsureDirResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.FS_ENSURE_DIR, p),
 
   loadSettings: (): Promise<AppSettings> =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_LOAD),

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Profile, AgentConfig, Workspace } from '../../shared/types';
+import { Profile, AgentConfig, Workspace, DirStatus } from '../../shared/types';
 
 // Agent icons — must match SettingsDialog.tsx definitions
 const AGENT_ICONS: Record<string, { viewBox: string; paths: string[]; color: string; stroke?: boolean }> = {
@@ -192,6 +192,23 @@ export function ProfileEditor({
   };
   const dirIsSuggestion = workingDirectory !== '' && workingDirectory === lastAutoDirRef.current;
 
+  // Whether the entered directory exists, so the hint can say up front if
+  // saving will create it or use what's already there.
+  const [dirStatus, setDirStatus] = useState<DirStatus | null>(null);
+  const [dirError, setDirError] = useState('');
+  useEffect(() => {
+    setDirStatus(null);
+    setDirError('');
+    if (!isNew || !workingDirectory.trim()) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      window.api.dirStatus(workingDirectory).then((s) => {
+        if (!cancelled) setDirStatus(s);
+      }).catch((): void => undefined);
+    }, 150);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [isNew, workingDirectory]);
+
   const handleBrowseDirectory = async () => {
     const dir = await window.api.selectDirectory();
     if (dir) setWorkingDirectory(dir);
@@ -265,9 +282,26 @@ export function ProfileEditor({
 
   const canSave = name.trim() !== '' && workingDirectory.trim() !== '' && (!pickWorkspace || workspaceId !== '');
 
-  const handleSave = () => {
-    if (!canSave) return;
+  const savingRef = useRef(false);
+  const handleSave = async () => {
+    if (!canSave || savingRef.current) return;
     if (isRemoteHermes && !botUsername.trim()) return;
+
+    // The folder must exist before onSave, which starts the agent in it.
+    let directory = workingDirectory.trim();
+    if (isNew) {
+      savingRef.current = true;
+      try {
+        const res = await window.api.ensureDir(directory);
+        if (res.ok === false) {
+          setDirError(res.error);
+          return;
+        }
+        directory = res.path;
+      } finally {
+        savingRef.current = false;
+      }
+    }
 
     const agent = agents.find((a) => a.id === agentId);
 
@@ -280,7 +314,7 @@ export function ProfileEditor({
           id,
           name: name.trim(),
           icon,
-          workingDirectory: workingDirectory.trim(),
+          workingDirectory: directory,
           // No agentId / command — the chat pane runs the transport.
           command: '',
           args: [],
@@ -298,7 +332,7 @@ export function ProfileEditor({
           id,
           name: name.trim(),
           icon,
-          workingDirectory: workingDirectory.trim(),
+          workingDirectory: directory,
           agentId,
           parallelAgentEnabled,
           parallelAgentAutoPush,
@@ -427,10 +461,21 @@ export function ProfileEditor({
             {dirIsSuggestion && (
               <span className="field-hint">
                 Suggested from the workspace&apos;s projects directory — edit it,
-                or use Browse / Temp. The folder is created when the agent
-                first starts.
+                or use Browse / Temp.
               </span>
             )}
+            {dirStatus === 'missing' && (
+              <span className="field-hint">
+                This folder doesn&apos;t exist yet. It is created together with the profile.
+              </span>
+            )}
+            {dirStatus === 'directory' && dirIsSuggestion && (
+              <span className="field-hint field-hint-warn">
+                This folder already exists. The agent will work in it, with the
+                files already there.
+              </span>
+            )}
+            {dirError && <span className="field-error">{dirError}</span>}
           </label>
 
           {!isRemoteHermes && (
@@ -713,8 +758,8 @@ export function ProfileEditor({
                   onClick={() => {
                     if (!canSave) return;
                     setConfirmClose(false);
+                    // Closes the editor itself; stays open if the folder can't be created.
                     handleSave();
-                    onClose();
                   }}
                   disabled={!canSave}
                 >

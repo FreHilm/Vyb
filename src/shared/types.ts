@@ -76,6 +76,13 @@ export interface Workspace {
   directory?: string;
 }
 
+/** What a typed working directory points at right now. `invalid` = not an
+ * absolute (or `~`) path. */
+export type DirStatus = 'missing' | 'directory' | 'file' | 'invalid';
+
+/** `path` is the directory with `~` expanded. */
+export type EnsureDirResult = { ok: true; path: string } | { ok: false; error: string };
+
 export interface ProfileMemory {
   shellOpen: boolean;
   shellCount: number;
@@ -524,6 +531,8 @@ export const IPC_CHANNELS = {
   /** Returns true if the absolute path exists on disk. Used to detect
    * agent profiles whose working directory has been moved/deleted so
    * the user can be prompted to relocate or remove the profile. */
+  FS_DIR_STATUS: 'fs:dirStatus',
+  FS_ENSURE_DIR: 'fs:ensureDir',
   FS_PATH_EXISTS: 'fs:pathExists',
   SETTINGS_LOAD: 'settings:load',
   SETTINGS_SAVE: 'settings:save',

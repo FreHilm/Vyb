@@ -42,7 +42,7 @@ Built-in agents (Claude, Codex, Gemini, OpenCode) ship with sensible status patt
 
 ### Workspace projects directory
 
-A workspace can optionally point at a projects directory (workspace dropdown → pencil icon → *Projects directory*). When set, new profiles in that workspace get a suggested working directory inside it — named after the git repo when you paste a repo URL, otherwise after the profile name. It's only a prefill: edit it, or use **Browse** / **Temp** as usual. The folder is created automatically when the agent first starts (and a repo URL is cloned into it).
+A workspace can optionally point at a projects directory (workspace dropdown → pencil icon → *Projects directory*). When set, new profiles in that workspace get a suggested working directory inside it — named after the git repo when you paste a repo URL, otherwise after the profile name. It's only a prefill: edit it, or use **Browse** / **Temp** as usual. The editor tells you whether the folder already exists. If it doesn't, it is created when you save the profile (and a repo URL is cloned into it when the agent first starts); an existing folder is used as it is.
 
 ### Telegram (remote) profiles
 

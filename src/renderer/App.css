@@ -1523,6 +1523,10 @@
 }
 
 .delete-btn {
+.field-hint-warn {
+  color: var(--c-yellow);
+}
+
   background: none;
   border: 1px solid var(--c-red);
   border-radius: 6px;
