@@ -35,6 +35,23 @@ const CAPS: Record<string, SessionCaps> = {
   opencode: { canList: true, canResumeInPlace: true, canResumeInWorktree: false },
 };
 
+/** Claude's config dir: $CLAUDE_CONFIG_DIR, else ~/.claude (all platforms). */
+function claudeHome(): string {
+  return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+}
+
+/** Codex's home: $CODEX_HOME, else ~/.codex (all platforms). */
+function codexHome(): string {
+  return process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+}
+
+/** Path equality that ignores case on Windows (drive letters / NTFS). */
+function samePath(a: string, b: string): boolean {
+  const ra = path.resolve(a);
+  const rb = path.resolve(b);
+  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+
 export function sessionCaps(command: string): SessionCaps | null {
   return CAPS[command] ?? null;
 }
@@ -61,7 +78,7 @@ export async function listSessions(command: string, cwd: string): Promise<AgentS
 
 function listClaude(cwd: string): AgentSessionInfo[] {
   const encoded = path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
-  const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+  const projectsDir = path.join(claudeHome(), 'projects');
   let dirName: string | undefined;
   try {
     dirName = fs.readdirSync(projectsDir, { withFileTypes: true })
@@ -76,7 +93,7 @@ function listClaude(cwd: string): AgentSessionInfo[] {
     const id = f.replace(/\.jsonl$/, '');
     let lastActive = 0;
     try { lastActive = fs.statSync(full).mtimeMs; } catch { /* ignore */ }
-    out.push({ id, title: firstUserText(full) || id, lastActive });
+    out.push({ id, title: clip(claudeCustomTitle(full, false)) || firstUserText(full) || id, lastActive });
   }
   return out.sort((a, b) => b.lastActive - a.lastActive);
 }
@@ -120,6 +137,91 @@ function clip(s: string): string {
   return one.length > 80 ? one.slice(0, 80) + '…' : one;
 }
 
+/** Latest `/rename` title in a Claude transcript (`custom-title` record,
+ * last one wins). Claude re-appends the record as the session grows, so the
+ * tail usually has it; `full` also scans the whole file (bounded) for the
+ * single-session sync path where accuracy matters more than speed. */
+function claudeCustomTitle(file: string, full: boolean): string {
+  let size = 0;
+  try { size = fs.statSync(file).size; } catch { return ''; }
+  const scan = (text: string): string => {
+    let title = '';
+    for (const line of text.split('\n')) {
+      if (!line.includes('"custom-title"')) continue;
+      try {
+        const rec = JSON.parse(line);
+        if (rec?.type === 'custom-title' && typeof rec.customTitle === 'string') title = rec.customTitle;
+      } catch { /* partial line at the read boundary */ }
+    }
+    return title;
+  };
+  const tailBytes = 256 * 1024;
+  const readRange = (start: number, len: number): string => {
+    try {
+      const fd = fs.openSync(file, 'r');
+      const buf = Buffer.alloc(len);
+      const n = fs.readSync(fd, buf, 0, len, start);
+      fs.closeSync(fd);
+      return buf.toString('utf-8', 0, n);
+    } catch { return ''; }
+  };
+  const tail = scan(readRange(Math.max(0, size - tailBytes), Math.min(size, tailBytes)));
+  if (tail || !full || size <= tailBytes || size > 32 * 1024 * 1024) return tail;
+  return scan(readRange(0, size));
+}
+
+/** Locate a Claude transcript by session id across all project dirs (a
+ * worktree session's transcript lives under the worktree's encoded path,
+ * a resumed one under the parent repo's). */
+function findClaudeTranscript(sessionId: string): string | null {
+  const projectsDir = path.join(claudeHome(), 'projects');
+  let dirs: string[];
+  try { dirs = fs.readdirSync(projectsDir); } catch { return null; }
+  for (const d of dirs) {
+    const f = path.join(projectsDir, d, `${sessionId}.jsonl`);
+    if (fs.existsSync(f)) return f;
+  }
+  return null;
+}
+
+/** The agent's own current name for a session ('' when unknown / not
+ * supported). Used to pull `/rename`s done inside the agent back into Vyb. */
+export function readAgentTitle(command: string, sessionId: string): string {
+  try {
+    if (command === 'claude') {
+      const f = findClaudeTranscript(sessionId);
+      return f ? claudeCustomTitle(f, true) : '';
+    }
+    if (command === 'codex') {
+      const idx = fs.readFileSync(path.join(codexHome(), 'session_index.jsonl'), 'utf-8');
+      let name = '';
+      for (const line of idx.split('\n')) {
+        if (!line.includes(sessionId)) continue;
+        try { const r = JSON.parse(line); if (r.id === sessionId && typeof r.thread_name === 'string') name = r.thread_name; } catch { /* ignore */ }
+      }
+      return name;
+    }
+  } catch { /* store missing / unreadable */ }
+  return '';
+}
+
+/** Newest Codex session whose recorded cwd is `cwd` (used to learn the id
+ * of a session Vyb started fresh in a worktree). */
+export function findCodexSessionIdForCwd(cwd: string): string | null {
+  const sessionsDir = path.join(codexHome(), 'sessions');
+  const files = walkFiles(sessionsDir, 'rollout-', '.jsonl').sort().reverse().slice(0, 50);
+  for (const f of files) {
+    const meta = readCodexMeta(f);
+    if (meta && samePath(meta.cwd, cwd)) return meta.id;
+  }
+  return null;
+}
+
+/** Agents whose TUI accepts `/rename <name>`. */
+export function supportsAgentRename(command: string): boolean {
+  return command === 'claude' || command === 'codex';
+}
+
 // ── Codex ───────────────────────────────────────────────────────────
 // Sessions are global, stored by date: ~/.codex/sessions/YYYY/MM/DD/
 // rollout-<ts>-<uuid>.jsonl. Each rollout's first line is `session_meta`
@@ -127,7 +229,7 @@ function clip(s: string): string {
 // ({id, thread_name, updated_at}). We filter to the project by cwd.
 
 function listCodex(cwd: string): AgentSessionInfo[] {
-  const base = path.join(os.homedir(), '.codex');
+  const base = codexHome();
   const sessionsDir = path.join(base, 'sessions');
   if (!fs.existsSync(sessionsDir)) return [];
 
@@ -143,11 +245,10 @@ function listCodex(cwd: string): AgentSessionInfo[] {
   // Collect rollout files, newest first (ISO timestamp in the name sorts
   // chronologically), capped so a huge history doesn't stall the picker.
   const files = walkFiles(sessionsDir, 'rollout-', '.jsonl').sort().reverse().slice(0, 400);
-  const target = path.resolve(cwd);
   const out: AgentSessionInfo[] = [];
   for (const full of files) {
     const meta = readCodexMeta(full);
-    if (!meta || path.resolve(meta.cwd) !== target) continue;
+    if (!meta || !samePath(meta.cwd, cwd)) continue;
     out.push({ id: meta.id, title: names.get(meta.id) || meta.firstText || meta.id, lastActive: meta.ts });
   }
   return out.sort((a, b) => b.lastActive - a.lastActive);
